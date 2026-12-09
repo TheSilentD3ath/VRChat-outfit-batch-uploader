@@ -1,5 +1,9 @@
 # FaceEmo (per outfit)
 
+[Documentation home](Home.md) · [Deutsch](Deutsch.md)
+
+**Release baseline: v3.3.0**
+
 [FaceEmo](https://suzuryg.github.io/face-emo/) (MIT) builds face-expression menus for VRChat avatars. It generates a single Modular-Avatar object named **`FaceEmoPrefab`** under the avatar and natively supports only **one** face config per avatar.
 
 This tool makes FaceEmo **per outfit** with a *capture + tag-swap* approach — without touching FaceEmo's internals. Each outfit row has a **FaceEmo** foldout.

@@ -1,5 +1,9 @@
 # Blendshapes (per-outfit overrides)
 
+[Documentation home](Home.md) · [Deutsch](Deutsch.md)
+
+**Release baseline: v3.3.0**
+
 Different outfits often need different body shape settings — heel offsets, hidden chest/hips, shrunk hands, etc. Each outfit can store its own blendshape values for the avatar's skin mesh, applied automatically when that outfit is activated/uploaded.
 
 ## Setup
@@ -20,5 +24,5 @@ When you Select / Upload / Express / Batch an outfit, its saved blendshape value
 
 ## Notes
 
-- Only blendshapes you've pinned/captured are applied — others are left untouched.
-- Overrides are stored per outfit in EditorPrefs.
+- Managed blendshapes are reset before the target overrides are applied to avoid carrying previous outfit values into the next outfit.
+- Overrides are stored per avatar and outfit in `ProjectSettings/ShiroOutfit_data.json`.

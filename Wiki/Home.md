@@ -1,37 +1,41 @@
-# VRC Outfit Batch Uploader
+# Documentation | VRC Outfit Batch Uploader
 
-**v3.3** · Unity 2022.x · VRChat Avatars SDK · MIT
+**One avatar project. Multiple outfits. One controlled upload workflow.**
 
-A Unity Editor tool for VRChat avatar creators who keep many outfits under a single avatar and upload each one as its own avatar. It handles the whole multi-outfit workflow: setting up brand-new outfits, per-outfit accessories and face expressions, performance budgets, and uploading a mix of new and existing outfits in one guided pass.
+[Repository](https://github.com/TheSilentD3ath/VRChat-outfit-batch-uploader) · [Download v3.3.0](https://github.com/TheSilentD3ath/VRChat-outfit-batch-uploader/releases/tag/3.3.0) · [Deutsch](Deutsch.md)
 
-Open it via **Tools → Shiro → Outfit Batch Uploader**.
+> [!IMPORTANT]
+> **Release pause:** the codebase is being refactored for reliability and maintainability. v3.3.0 is the latest published release. Unreleased features are not validated for production use.
 
-## Start here
+## 01 / Start here
 
-- **[[Installation]]** — drop it in, what's required, optional integrations
-- **[[Getting Started|Getting-Started]]** — the core concept and your first upload
-- **[[Uploading]]** — Select / Upload / Upload All, batching, cross-platform
+| Guide | Purpose |
+| --- | --- |
+| [Installation](Installation.md) | Requirements, package import and updating |
+| [Getting started](Getting-Started.md) | Avatar hierarchy, Blueprint IDs and first upload |
+| [Interface](User-Interface.md) | Outfits, New Outfit and Defaults workspaces |
 
-## Features
+## 02 / Upload and configure
 
-- **[[Interface|User-Interface]]** — focused tabs, compact outfit cards, expandable details, fixed batch footer
-- **[[New Outfit Setup|New-Outfit-Setup]]** — one-click Express / Advanced creation of new outfits
-- **[[Items (accessories)|Items]]** — per-outfit accessory selection
-- **[[FaceEmo (per outfit)|FaceEmo]]** — per-outfit face-expression menus
-- **[[Texture / VRAM optimization|VRAM-Optimization]]** — compress + cap outfit and optionally selected-item textures
-- **[[Budget counters|Budget-Counters]]** — Contacts, Lights, Parameters per outfit
-- **[[Blendshapes]]** — per-outfit blendshape overrides
+| Guide | Purpose |
+| --- | --- |
+| [Uploading](Uploading.md) | Single upload, queue, dry run and platform changes |
+| [New outfit setup](New-Outfit-Setup.md) | Express and Advanced setup |
+| [Items](Items.md) | Per-outfit accessories |
+| [Blendshapes](Blendshapes.md) | Body mesh overrides |
+| [FaceEmo](FaceEmo.md) | Optional per-outfit expression menus |
 
-## What changed in v3.3
+## 03 / Optimize and troubleshoot
 
-v3.3 separates the window into **Outfits**, **New Outfit**, and **Defaults**, making large avatar projects much easier to scan. It also adds a broad backend reliability pass: deterministic blendshape switching, safer avatar changes, more accurate outfit/item budgets, atomic settings writes with backup recovery, stronger batch/domain-reload cleanup, and safer Express thumbnail/resume handling.
+| Guide | Purpose |
+| --- | --- |
+| [Budget counters](Budget-Counters.md) | Contacts, lights, parameters |
+| [VRAM optimization](VRAM-Optimization.md) | Texture import settings and risks |
+| [Troubleshooting](Troubleshooting.md) | Diagnostics, settings recovery and upload issues |
 
-## Help
+## 04 / Project governance
 
-- **[[Troubleshooting]]** — common issues and fixes
+[Contributing and AI usage](https://github.com/TheSilentD3ath/VRChat-outfit-batch-uploader/blob/main/CONTRIBUTING.md) · [Security](https://github.com/TheSilentD3ath/VRChat-outfit-batch-uploader/blob/main/SECURITY.md) · [Changelog](https://github.com/TheSilentD3ath/VRChat-outfit-batch-uploader/blob/main/CHANGELOG.md)
 
-## How it works (in one paragraph)
-
-Your outfits live as GameObjects under an **Outfits** parent. Activating an outfit sets it to `Untagged` (uploaded) and every other outfit to `EditorOnly` (stripped at build). The same tag trick drives per-outfit **Items** and **FaceEmo**. Each outfit stores its own VRChat **Blueprint ID** (`avtr_...`), so one Unity project uploads many separate avatars.
-
-> The tool references no third-party types directly — it compiles and runs on its own, and integrations (VRCFury, FaceEmo, Modular Avatar) light up only when those packages are installed. See [[Installation]].
+> [!WARNING]
+> Back up the project before batch operations. Verify Blueprint IDs and release status. Texture importer edits affect shared assets and are not normally undoable. SDK compatibility conveniences are best-effort.

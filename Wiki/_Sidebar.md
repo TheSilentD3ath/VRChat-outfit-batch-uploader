@@ -1,24 +1,26 @@
 **VRC Outfit Batch Uploader**
 
-- [[Home]]
+- [Documentation home](Home.md)
+- [Deutsch](Deutsch.md)
 
-**Setup**
-- [[Installation]]
-- [[Getting Started|Getting-Started]]
-- [[Interface|User-Interface]]
+**01 / Setup**
+- [Installation](Installation.md)
+- [Getting started](Getting-Started.md)
+- [Interface](User-Interface.md)
 
-**Uploading**
-- [[Uploading]]
-- [[New Outfit Setup|New-Outfit-Setup]]
+**02 / Workflow**
+- [Uploading](Uploading.md)
+- [New outfit setup](New-Outfit-Setup.md)
+- [Items](Items.md)
+- [Blendshapes](Blendshapes.md)
+- [FaceEmo](FaceEmo.md)
 
-**Per-outfit features**
-- [[Items (accessories)|Items]]
-- [[FaceEmo|FaceEmo]]
-- [[Blendshapes]]
-- [[Budget counters|Budget-Counters]]
+**03 / Diagnostics**
+- [Budget counters](Budget-Counters.md)
+- [VRAM optimization](VRAM-Optimization.md)
+- [Troubleshooting](Troubleshooting.md)
 
-**Optimization**
-- [[Texture / VRAM|VRAM-Optimization]]
-
-**Help**
-- [[Troubleshooting]]
+**04 / Project**
+- [Contribution & AI policy](https://github.com/TheSilentD3ath/VRChat-outfit-batch-uploader/blob/main/CONTRIBUTING.md)
+- [Security](https://github.com/TheSilentD3ath/VRChat-outfit-batch-uploader/blob/main/SECURITY.md)
+- [Releases](https://github.com/TheSilentD3ath/VRChat-outfit-batch-uploader/releases)

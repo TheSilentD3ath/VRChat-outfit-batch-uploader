@@ -1,5 +1,9 @@
 # Texture / VRAM optimization
 
+[Documentation home](Home.md) · [Deutsch](Deutsch.md)
+
+**Release baseline: v3.3.0**
+
 Reduces an outfit's texture VRAM using the same recommendations as [Thry's Avatar Performance Tools](https://github.com/Thryrallo/VRC-Avatar-Performance-Tools) (MIT). The logic is reimplemented, so **Thry's package is not required**.
 
 ## What it changes
