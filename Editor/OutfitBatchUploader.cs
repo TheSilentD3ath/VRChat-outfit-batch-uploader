@@ -14,81 +14,27 @@
 // ============================================================
 
 using System;
-using System.IO;
 using System.Collections.Generic;
 using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using VRC.Core;
-using VRC.SDK3A.Editor;
 using VRC.SDK3.Avatars.Components;
-using VRC.SDKBase;
-using VRC.SDKBase.Editor;
-using VRC.SDKBase.Editor.Api;   // VRCApi, VRCAvatar
 
 namespace ShiroTools
 {
     public partial class OutfitBatchUploader : EditorWindow
     {
         // ---- Constants ----
-        private const string PREFS_PREFIX        = "ShiroOutfitUploader_";
         private const string PREFS_PARENT_NAME   = "ShiroOutfitUploader_OutfitsParentName";
         private const string PREFS_SOUND_ENABLED = "ShiroOutfitUploader_SoundEnabled";
         private const string DEFAULT_PARENT_NAME = "Outfits";
         private const string SOUND_ASSET_PATH    = "Assets/ShiroTools/Editor/Sounds/UI Confirm Sound.mp3";
 
-        private const string SESSION_BATCH_ACTIVE = "Shiro_BatchActive";
-        private const string SESSION_BATCH_QUEUE  = "Shiro_BatchQueue";
-        private const string SESSION_BATCH_TOTAL  = "Shiro_BatchTotal";
-        private const string SESSION_BATCH_INDEX  = "Shiro_BatchIndex";
-        private const string SESSION_FAILED       = "Shiro_BatchFailed";
-        private const string SESSION_INITIAL_PLATFORM = "Shiro_InitialPlatform";
-        private const string SESSION_FINAL_STATUS_MSG = "Shiro_FinalStatusMsg";
-        private const string SESSION_FINAL_STATUS_TYPE = "Shiro_FinalStatusType";
-        private const string SESSION_PLAY_SOUND_ON_WAKE = "Shiro_PlaySoundOnWake";
-        private const string SESSION_BATCH_VERSION = "Shiro_BatchVersion";
-
         private const string PREFS_VERSION_MODE = "ShiroOutfitUploader_VersionMode"; // 0 = replace description, 1 = append "v<version>" line
-
-        // ---- Batch queue (JSON in SessionState — robust against any characters in outfit names) ----
-        [Serializable]
-        private class QueueItem
-        {
-            public string outfit;
-            public string id;
-            public string platform;
-        }
-
-        [Serializable]
-        private class QueueList
-        {
-            public List<QueueItem> items = new List<QueueItem>();
-        }
-
-        private static List<QueueItem> LoadQueue(string sessionKey)
-        {
-            string s = SessionState.GetString(sessionKey, "");
-            if (string.IsNullOrEmpty(s)) return new List<QueueItem>();
-            try
-            {
-                var q = JsonUtility.FromJson<QueueList>(s);
-                return q?.items ?? new List<QueueItem>();
-            }
-            catch { return new List<QueueItem>(); }
-        }
-
-        private static void SaveQueue(string sessionKey, List<QueueItem> items)
-        {
-            if (items == null || items.Count == 0) SessionState.EraseString(sessionKey);
-            else SessionState.SetString(sessionKey, JsonUtility.ToJson(new QueueList { items = items }));
-        }
-
-        private static VRCPlatform ParsePlatform(string s) =>
-            Enum.TryParse(s, out VRCPlatform p) ? p : VRCPlatform.Windows;
 
         // ---- Blueprint ID validation ----
         private static readonly System.Text.RegularExpressions.Regex BLUEPRINT_ID_REGEX =
@@ -97,12 +43,6 @@ namespace ShiroTools
 
         private static bool IsValidBlueprintId(string id) =>
             !string.IsNullOrWhiteSpace(id) && BLUEPRINT_ID_REGEX.IsMatch(id.Trim());
-
-        // "rig", "rigs", "rigged", "rigging" as whole words — see HandleBatchError.
-        private static readonly System.Text.RegularExpressions.Regex RIG_WORD_REGEX =
-            new System.Text.RegularExpressions.Regex(
-                @"\brig(s|ged|ging)?\b",
-                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
         // ---- State ----
         [SerializeField] private GameObject _avatarRoot;
@@ -115,19 +55,12 @@ namespace ShiroTools
         private Vector2              _scroll;
         [SerializeField] private int _mainPage;
         private bool               _soundEnabled;
-        private bool               _isBatchUploading;
-        private int                _batchIndex;
-        private int                _batchTotal;
-        private float              _batchSubProgress;
         private string             _avatarVersion    = "";
         private string             _statusMessage    = "";
         private MessageType        _statusType       = MessageType.Info;
-        private CancellationTokenSource _cts;
 
-        // ---- Per-repaint caches (avoid registry / JSON reads in OnGUI) ----
+        // ---- Per-repaint caches (avoid registry reads in OnGUI) ----
         private int _versionMode;                        // 0 = replace desc, 1 = append line
-        private List<QueueItem> _failedCache = new List<QueueItem>();
-        private bool _failedDirty = true;
 
         // ---- Cached GUIContent (avoid per-row allocations every repaint) ----
         private static readonly GUIContent GC_VRAM  = new GUIContent("VRAM", "Optimize this outfit's textures (compression + resolution)");
@@ -164,17 +97,8 @@ namespace ShiroTools
             EditorSceneManager.sceneOpened += OnSceneOpened;
             EditorApplication.hierarchyChanged += OnHierarchyChangedInvalidate;
 
-            // Resume batch if we just woke up from a Domain Reload (e.g. after a platform switch)
-            if (SessionState.GetBool(SESSION_BATCH_ACTIVE, false))
-            {
-                _isBatchUploading = true;
-                EditorApplication.update += HandleResumeBatch;
-            }
-            // Check for a finished batch status after a domain reload
-            else if (SessionState.GetBool(SESSION_PLAY_SOUND_ON_WAKE, false) || !string.IsNullOrEmpty(SessionState.GetString(SESSION_FINAL_STATUS_MSG, "")))
-            {
-                EditorApplication.update += HandleFinishedBatch;
-            }
+            // A platform switch or script reload may have interrupted a batch, or come right after its end.
+            PickUpRunAfterReload();
 
             // Resume a new-avatar (Express) upload if a domain reload interrupted it
             TryResumeExpress();
@@ -185,29 +109,20 @@ namespace ShiroTools
             EditorSceneManager.sceneOpened -= OnSceneOpened;
             EditorApplication.hierarchyChanged -= OnHierarchyChangedInvalidate;
             EditorApplication.update -= HandleResumeExpress;
-            EditorApplication.update -= HandleResumeBatch;
-            EditorApplication.update -= HandleFinishedBatch;
+            EditorApplication.update -= ResumeRunTick;
+            EditorApplication.update -= AnnounceRunWhenReady;
             StopVramPump();
             StopScrollAnim();
-            StopConsentWatcher();
             DisposeStyles();
-            // NOTE: _cts is deliberately left alone here. OnDisable also fires when the window
-            // is docked/undocked or the domain reloads mid-batch — disposing or nulling it there
-            // made the still-running batch loop throw (ObjectDisposedException /
-            // NullReferenceException) on its next await instead of continuing or resuming.
-            // A real close is handled in OnDestroy.
+            // A running batch is left alone here: OnDisable also fires when the window is docked and
+            // when scripts reload. A real close is handled in OnDestroy.
         }
 
-        /// <summary>Only fires when the window is really closed (unlike OnDisable, which also
-        /// fires on docking and domain reloads). A batch task outlives the window, so cancel it
-        /// here — the loop then unwinds through OperationCanceledException into CancelBatch(),
-        /// which restores the blendshapes and the initial platform instead of leaving both
-        /// half-applied. The source itself stays alive so pending awaits cancel cleanly; the
-        /// next batch start disposes and replaces it.</summary>
+        /// <summary>Only fires when the window is really closed. A batch would go on without anyone seeing it
+        /// or being able to stop it, so it ends here. What was uploaded stays recorded.</summary>
         private void OnDestroy()
         {
-            _cts?.Cancel();
-            DetachSdkTiming();   // the SDK's builder must not keep calling into a closed window
+            CancelRun();
         }
 
         /// <summary>Scene structure changed → cached VRAM values and budget buckets are stale.</summary>
@@ -222,54 +137,6 @@ namespace ShiroTools
         private void OnSceneOpened(Scene scene, OpenSceneMode mode)
         {
             ScanScene();
-            Repaint();
-        }
-
-        private void HandleResumeBatch()
-        {
-            // Wait until Unity is fully settled after the Domain Reload
-            if (EditorApplication.isCompiling || EditorApplication.isUpdating) return;
-            
-            // Wait for VRC SDK Builder to re-initialize
-            if (!VRCSdkControlPanel.TryGetBuilder<IVRCSdkAvatarBuilderApi>(out _)) return;
-
-            // NEW: Wait for user to be logged in before resuming
-            if (!APIUser.IsLoggedIn)
-            {
-                SetStatus("Waiting for VRChat SDK login...", MessageType.Info);
-                Repaint();
-                return;
-            }
-
-            EditorApplication.update -= HandleResumeBatch;
-            _cts?.Dispose();
-            _cts = new CancellationTokenSource();
-            _ = ProcessBatchQueueAsync();
-        }
-
-        private void HandleFinishedBatch()
-        {
-            // Wait until Unity is fully settled after the Domain Reload
-            if (EditorApplication.isCompiling || EditorApplication.isUpdating) return;
-
-            EditorApplication.update -= HandleFinishedBatch;
-
-            string finalStatus = SessionState.GetString(SESSION_FINAL_STATUS_MSG, "");
-            if (!string.IsNullOrEmpty(finalStatus))
-            {
-                MessageType finalType = (MessageType)SessionState.GetInt(SESSION_FINAL_STATUS_TYPE, (int)MessageType.Info);
-                SetStatus(finalStatus, finalType);
-                SessionState.EraseString(SESSION_FINAL_STATUS_MSG);
-                SessionState.EraseInt(SESSION_FINAL_STATUS_TYPE);
-            }
-
-            if (SessionState.GetBool(SESSION_PLAY_SOUND_ON_WAKE, false))
-            {
-                PlayConfirmSound();
-                SessionState.EraseBool(SESSION_PLAY_SOUND_ON_WAKE);
-            }
-
-            FlashTaskbar();
             Repaint();
         }
 
@@ -302,6 +169,14 @@ namespace ShiroTools
                 RebuildOutfitList();
                 LoadAvatarVersion();
             }
+        }
+
+        private void SelectAvatar(GameObject avatar)
+        {
+            _avatarRoot = avatar;
+            AutoDetectSkin();
+            RebuildOutfitList();
+            LoadAvatarVersion();
         }
 
         /// <summary>Finds the first SkinnedMeshRenderer that is a direct child of the avatar root
@@ -589,7 +464,7 @@ namespace ShiroTools
                     _motionBlur, GUILayout.Width(38));
                 if (EditorGUI.EndChangeCheck())
                     EditorPrefs.SetBool(PREFS_MOTION_BLUR, _motionBlur);
-                using (new EditorGUI.DisabledScope(setupOnly || _isBatchUploading || _isExpressBusy))
+                using (new EditorGUI.DisabledScope(setupOnly || IsBusy))
                 {
                     EditorGUILayout.LabelField("Include in batch:", EditorStyles.miniLabel, GUILayout.Width(96));
                     if (GUILayout.Button("All", EditorStyles.miniButton, GUILayout.Width(40)))  SetAllOutfitsIncluded(true);
@@ -623,32 +498,29 @@ namespace ShiroTools
             {
                 EditorGUILayout.LabelField("Avatar root:", GUILayout.Width(82));
 
-                EditorGUI.BeginChangeCheck();
-                var picked = (GameObject)EditorGUILayout.ObjectField(
-                    _avatarRoot, typeof(GameObject), true);
-                if (EditorGUI.EndChangeCheck())
+                // Locked while something is uploaded: the run works on this avatar.
+                using (new EditorGUI.DisabledScope(IsBusy))
                 {
-                    // Validate: must have a VRCAvatarDescriptor
-                    if (picked != null && picked.GetComponentInChildren<VRCAvatarDescriptor>() == null)
+                    EditorGUI.BeginChangeCheck();
+                    var picked = (GameObject)EditorGUILayout.ObjectField(
+                        _avatarRoot, typeof(GameObject), true);
+                    if (EditorGUI.EndChangeCheck())
                     {
-                        Debug.LogWarning("[OutfitBatchUploader] Selected object has no VRCAvatarDescriptor.");
+                        // Validate: must have a VRCAvatarDescriptor
+                        if (picked != null && picked.GetComponentInChildren<VRCAvatarDescriptor>() == null)
+                            Debug.LogWarning("[OutfitBatchUploader] Selected object has no VRCAvatarDescriptor.");
+                        else
+                            SelectAvatar(picked);
                     }
-                    else
-                    {
-                        _avatarRoot = picked;
-                        AutoDetectSkin();
-                        RebuildOutfitList();
-                        LoadAvatarVersion();
-                    }
+
+                    if (GUILayout.Button("↺", EditorStyles.miniButton, GUILayout.Width(24)))
+                        ScanScene();
                 }
 
-                if (GUILayout.Button("↺", EditorStyles.miniButton, GUILayout.Width(24)))
-                    ScanScene();
-
-                using (new EditorGUI.DisabledScope(_isBatchUploading || _isExpressBusy || _isFetchingAvatars))
+                using (new EditorGUI.DisabledScope(IsBusy || _isFetchingAvatars))
                 {
                     if (GUILayout.Button(GC_CLOUD, EditorStyles.miniButton, GUILayout.Width(48)))
-                        _ = FetchAndMatchAsync();
+                        Begin(FetchAndMatchAsync());
                 }
             }
 
@@ -661,15 +533,10 @@ namespace ShiroTools
                     foreach (var av in _avatarsInScene)
                     {
                         bool isCurrent = av == _avatarRoot;
-                        using (new EditorGUI.DisabledScope(isCurrent))
+                        using (new EditorGUI.DisabledScope(isCurrent || IsBusy))
                         {
                             if (GUILayout.Button(av.name, EditorStyles.miniButton))
-                            {
-                                _avatarRoot = av;
-                                AutoDetectSkin();
-                                RebuildOutfitList();
-                                LoadAvatarVersion();
-                            }
+                                SelectAvatar(av);
                         }
                     }
                 }
@@ -806,7 +673,7 @@ namespace ShiroTools
                     EditorGUILayout.LabelField(string.IsNullOrEmpty(platforms) ? "No platform" : platforms,
                         EditorStyles.miniLabel, GUILayout.Width(66));
 
-                    using (new EditorGUI.DisabledScope(_isBatchUploading))
+                    using (new EditorGUI.DisabledScope(IsBusy))
                     {
                         if (GUILayout.Button("Select", GUILayout.Width(60)))
                             ActivateOutfit(entry);
@@ -820,10 +687,11 @@ namespace ShiroTools
                         using (new EditorGUI.DisabledScope(!hasBlueprintId || !idValid || _isExpressBusy))
                         {
                             if (GUILayout.Button("Upload", GUILayout.Width(56)))
-                            {
-                                ActivateOutfit(entry);
-                                _ = StartBatchAsync(new List<OutfitEntry> { entry });
-                            }
+                                AfterGui(() =>
+                                {
+                                    ActivateOutfit(entry);
+                                    Begin(StartBatchAsync(new List<OutfitEntry> { entry }));
+                                });
                         }
                     }
                 }
@@ -850,7 +718,8 @@ namespace ShiroTools
                     // Delayed: Save() serializes and rewrites the ENTIRE store (every avatar,
                     // every outfit) atomically. A live field did that once per character, and
                     // the format warning fired on every half-pasted ID.
-                    entry.BlueprintId = EditorGUILayout.DelayedTextField(entry.BlueprintId ?? "", GUILayout.ExpandWidth(true));
+                    using (new EditorGUI.DisabledScope(IsBusy))
+                        entry.BlueprintId = EditorGUILayout.DelayedTextField(entry.BlueprintId ?? "", GUILayout.ExpandWidth(true));
                     if (EditorGUI.EndChangeCheck())
                     {
                         entry.BlueprintId = (entry.BlueprintId ?? "").Trim();
@@ -858,10 +727,10 @@ namespace ShiroTools
                     }
                     GUI.backgroundColor = oldBg;
 
-                    using (new EditorGUI.DisabledScope(_isBatchUploading || _isExpressBusy || _isFetchingAvatars))
+                    using (new EditorGUI.DisabledScope(IsBusy || _isFetchingAvatars))
                     {
                         if (GUILayout.Button(GC_PICK, GUILayout.Width(22)))
-                            _ = ShowAvatarPickerAsync(entry);
+                            Begin(ShowAvatarPickerAsync(entry));
                     }
                     if (GUILayout.Button(GC_VRAM, GUILayout.Width(50)))
                         OptimizeOutfitTextures(entry);
@@ -1069,7 +938,7 @@ namespace ShiroTools
             {
                 EditorGUILayout.LabelField("Batch Upload", EditorStyles.boldLabel);
                 GUILayout.FlexibleSpace();
-                using (new EditorGUI.DisabledScope(_isBatchUploading || _isExpressBusy))
+                using (new EditorGUI.DisabledScope(IsBusy))
                 {
                     if (GUILayout.Button(GC_DRYRUN, EditorStyles.miniButton, GUILayout.Width(60)))
                         RunDryRun();
@@ -1090,13 +959,12 @@ namespace ShiroTools
 
             using (new EditorGUILayout.HorizontalScope())
             {
-                if (!_isBatchUploading)
+                if (!IsBatchRunning)
                 {
-                    using (new EditorGUI.DisabledScope(included == 0 || _isExpressBusy))
+                    using (new EditorGUI.DisabledScope(included == 0 || IsBusy))
                     {
                         Color oldColor = GUI.backgroundColor;
-                        bool isSuccess = _statusMessage.StartsWith("Queue complete") && _statusType == MessageType.Info;
-                        if (isSuccess) GUI.backgroundColor = new Color(0.2f, 0.8f, 0.2f);
+                        if (_run != null && _run.AllConfirmed) GUI.backgroundColor = new Color(0.2f, 0.8f, 0.2f);
 
                         string btnLabel = needSetup > 0
                             ? $"Upload All ({included})  —  {needSetup} need setup"
@@ -1104,7 +972,7 @@ namespace ShiroTools
                         if (GUILayout.Button(btnLabel, GUILayout.Height(30)))
                         {
                             var includedAll = _outfits.Where(o => o.IncludeInBatch).ToList();
-                            _ = StartBatchWithSetupAsync(includedAll);
+                            AfterGui(() => Begin(StartBatchWithSetupAsync(includedAll)));
                         }
 
                         GUI.backgroundColor = oldColor;
@@ -1112,93 +980,70 @@ namespace ShiroTools
                 }
                 else
                 {
-                    float progress = _batchTotal > 0 ? ((float)_batchIndex + _batchSubProgress) / _batchTotal : 0f;
                     Rect r = EditorGUILayout.GetControlRect(GUILayout.Height(30), GUILayout.ExpandWidth(true));
 
-                    // Determine current platform from queue to tint progress bar
-                    VRCPlatform currentPlat = GetCurrentPlatform();
-                    var pendingQueue = LoadQueue(SESSION_BATCH_QUEUE);
-                    if (pendingQueue.Count > 0)
-                        currentPlat = ParsePlatform(pendingQueue[0].platform);
-
+                    // Tinted by the platform of the upload at hand
+                    var platform = _run.InProgress?.platform ?? GetCurrentPlatform();
                     Color oldColor = GUI.color;
-                    if (currentPlat == VRCPlatform.Android) GUI.color = new Color(0.65f, 1.0f, 0.65f); // Brighter Green
-                    if (currentPlat == VRCPlatform.iOS)     GUI.color = new Color(0.8f, 0.85f, 0.9f);   // Light Silver-Blue
-                    if (currentPlat == VRCPlatform.Windows) GUI.color = new Color(0.65f, 0.85f, 1.0f); // Brighter Blue
+                    if (platform == UploadPlatform.Android) GUI.color = new Color(0.65f, 1.0f, 0.65f);  // Brighter Green
+                    if (platform == UploadPlatform.iOS)     GUI.color = new Color(0.8f, 0.85f, 0.9f);   // Light Silver-Blue
+                    if (platform == UploadPlatform.Windows) GUI.color = new Color(0.65f, 0.85f, 1.0f);  // Brighter Blue
 
-                    EditorGUI.ProgressBar(r, progress, $"Uploading {_batchIndex + 1} / {_batchTotal} ({currentPlat})…");
+                    EditorGUI.ProgressBar(r, RunProgress(),
+                        $"{(_run.simulated ? "Simulating" : "Uploading")} {_run.CurrentNumber} / {_run.Total} ({platform})…");
                     GUI.color      = oldColor;
 
                     if (GUILayout.Button("Cancel", GUILayout.Width(66), GUILayout.Height(30)))
-                    {
-                        _cts?.Cancel();
-                        CancelBatch();
-                    }
+                        AfterGui(CancelRun);
                 }
             }
 
-            // Retry failed/skipped uploads from the last batch
-            if (!_isBatchUploading)
-            {
-                if (_failedDirty)
-                {
-                    _failedCache = LoadQueue(SESSION_FAILED);   // parse only when it changed, not per repaint
-                    _failedDirty = false;
-                }
-                var lastFailed = _failedCache;
-                if (lastFailed.Count > 0)
-                {
-                    EditorGUILayout.Space(2);
-                    using (new EditorGUILayout.HorizontalScope())
-                    {
-                        using (new EditorGUI.DisabledScope(_isExpressBusy))
-                        {
-                            Color oldColor = GUI.backgroundColor;
-                            GUI.backgroundColor = new Color(0.95f, 0.75f, 0.3f);
-                            if (GUILayout.Button($"↻ Retry failed ({lastFailed.Count})", GUILayout.Height(24)))
-                                _ = RetryFailedAsync(lastFailed);
-                            GUI.backgroundColor = oldColor;
-                        }
-                        if (GUILayout.Button("Dismiss", GUILayout.Width(70), GUILayout.Height(24)))
-                        {
-                            SessionState.EraseString(SESSION_FAILED);
-                            _failedDirty = true;
-                        }
-                    }
-                }
-            }
+            if (_run != null && !_run.active) DrawLastRunActions();
 
             if (!string.IsNullOrEmpty(_statusMessage))
             {
                 EditorGUILayout.Space(2);
                 EditorGUILayout.HelpBox(_statusMessage, _statusType);
             }
+            bool questionInPanel = IsBatchRunning && _run.InProgress?.stage == UploadStage.Confirming && SdkCompat.RightsQuestionIsOpen();
+            if (questionInPanel)
+                EditorGUILayout.HelpBox("The VRChat SDK is waiting for your answer in its own panel.", MessageType.Warning);
+            if ((_needsSignIn || questionInPanel) && GUILayout.Button("Open the VRChat SDK panel", GUILayout.Height(24)))
+                AfterGui(SdkCompat.OpenPanel);
         }
 
-        /// <summary>Re-queues the failed items of the last batch (only those whose outfit still exists).</summary>
-        private async Task RetryFailedAsync(List<QueueItem> failed)
+        /// <summary>What can be done about the uploads of the last run that did not go through.</summary>
+        private void DrawLastRunActions()
         {
-            var valid = failed.Where(f => _outfits.Any(o => o.Name == f.outfit)).ToList();
-            if (valid.Count == 0)
+            var failed  = _run.Retryable;
+            var unclear = _run.items.Where(i => i.outcome == UploadOutcome.Unclear).ToList();
+            if (failed.Count + unclear.Count == 0) return;
+
+            EditorGUILayout.Space(2);
+            using (new EditorGUILayout.HorizontalScope())
             {
-                SetStatus("None of the failed outfits exist in the scene anymore.", MessageType.Warning);
-                SessionState.EraseString(SESSION_FAILED);
-                return;
+                using (new EditorGUI.DisabledScope(IsBusy))
+                {
+                    Color oldColor = GUI.backgroundColor;
+                    GUI.backgroundColor = new Color(0.95f, 0.75f, 0.3f);
+                    if (failed.Count > 0 && GUILayout.Button($"↻ Retry failed ({failed.Count})", GUILayout.Height(24)))
+                        AfterGui(() => Begin(UploadAgainAsync(failed)));
+                    GUI.backgroundColor = oldColor;
+
+                    // Not part of "Retry failed": these may have arrived.
+                    if (unclear.Count > 0 && GUILayout.Button($"Not confirmed ({unclear.Count})…", GUILayout.Height(24)))
+                        AfterGui(() =>
+                        {
+                            if (EditorUtility.DisplayDialog("Upload again?",
+                                    "VRChat did not confirm these uploads, but they may have arrived:\n\n• " +
+                                    string.Join("\n• ", unclear.Select(i => $"{i.outfit} ({i.platform})")) +
+                                    "\n\nLook at the avatars on VRChat first. Upload them again?", "Upload again", "Cancel"))
+                                Begin(UploadAgainAsync(unclear));
+                        });
+                }
+                if (GUILayout.Button("Dismiss", GUILayout.Width(70), GUILayout.Height(24)))
+                    AfterGui(() => { _run = null; SaveRun(); });
             }
-
-            if (!VRCSdkControlPanel.TryGetBuilder<IVRCSdkAvatarBuilderApi>(out _))
-            { SetStatus("VRC SDK builder not available — open the VRChat SDK window first.", MessageType.Error); return; }
-            if (!APIUser.IsLoggedIn)
-            { SetStatus("Not logged in. Please open the VRChat SDK Control Panel and log in first.", MessageType.Error); return; }
-
-            bool consented = await PreConsentAllAsync(valid.Select(f => f.id).Where(id => !string.IsNullOrWhiteSpace(id)).Distinct());
-            if (!consented)
-            {
-                SetStatus("Retry cancelled — ownership not confirmed.", MessageType.Warning);
-                return;
-            }
-
-            StartQueuedBatch(valid, GetCurrentPlatform());
         }
 
         // ============================================================
@@ -1373,571 +1218,35 @@ namespace ShiroTools
             SdkCompat.PlayPreviewClip(clip);
         }
 
-        // ---- Copyright pre-consent ----
-
-        /// <summary>
-        /// Shows ONE confirmation dialog to Shiro, then calls VRCCopyrightAgreement.Agree()
-        /// (via reflection, since it's internal) for each blueprint ID.
-        /// After this the SDK's own consent check finds everything already agreed and stays silent.
-        /// </summary>
-        private static async Task<bool> PreConsentAllAsync(IEnumerable<string> blueprintIds)
-        {
-            bool confirmed = EditorUtility.DisplayDialog(
-                "Ownership confirmation",
-                "Do you confirm that all content you are about to upload belongs to you and that " +
-                "you have the necessary rights to upload it?\n\n" +
-                "This covers every outfit in the current batch.",
-                "Yes, it's all mine",
-                "Cancel");
-
-            if (!confirmed) return false;
-
-            // VRCCopyrightAgreement.Agree() is internal — reached through SdkCompat, which
-            // warns once and falls back to the SDK's own dialog when the method is gone.
-            foreach (var id in blueprintIds.Where(id => !string.IsNullOrWhiteSpace(id)))
-            {
-                if (!await SdkCompat.AgreeCopyrightAsync(id))
-                    Debug.LogWarning($"[OutfitBatchUploader] Pre-consent API call returned false for {id}. " +
-                                     "SDK may still show its own dialog for this outfit.");
-            }
-
-            return true;
-        }
-
-        // ---- Flush scene so the SDK builder sees the tag change ----
-        private static void FlushScene()
-        {
-            // Mark all dirty objects, save assets and scene, then let the editor process events
-            EditorSceneManager.SaveScene(SceneManager.GetActiveScene());
-            AssetDatabase.SaveAssets();
-            AssetDatabase.Refresh();
-            // Pump the editor loop so Unity registers the tag changes before the build starts
-            EditorApplication.Step();
-        }
-
-        // ---- Platform switching helpers ----
-        private VRCPlatform GetCurrentPlatform()
-        {
-            var target = EditorUserBuildSettings.activeBuildTarget;
-            if (target == BuildTarget.Android) return VRCPlatform.Android;
-            if (target == BuildTarget.iOS) return VRCPlatform.iOS;
-            return VRCPlatform.Windows;
-        }
-
-        private bool SwitchPlatform(VRCPlatform plat)
-        {
-            BuildTargetGroup group = BuildTargetGroup.Standalone;
-            BuildTarget target = BuildTarget.StandaloneWindows64;
-            
-            switch (plat)
-            {
-                case VRCPlatform.Android:
-                    group = BuildTargetGroup.Android;
-                    target = BuildTarget.Android;
-                    break;
-                case VRCPlatform.iOS:
-                    group = BuildTargetGroup.iOS;
-                    target = BuildTarget.iOS;
-                    break;
-                case VRCPlatform.Windows:
-                    group = BuildTargetGroup.Standalone;
-                    target = BuildTarget.StandaloneWindows64;
-                    break;
-            }
-            
-            if (!BuildPipeline.IsBuildTargetSupported(group, target))
-            {
-                Debug.LogError($"[OutfitBatchUploader] Build target {target} is not supported or not installed.");
-                return false;
-            }
-
-            if (EditorUserBuildSettings.activeBuildTarget != target)
-            {
-                if (!EditorUserBuildSettings.SwitchActiveBuildTarget(group, target))
-                {
-                    Debug.LogError($"[OutfitBatchUploader] Unity refused to switch the active build target to {target}.");
-                    return false;
-                }
-            }
-            return true;
-        }
-
-        // ---- Cross-Domain Batch Queue System ----
-        private async Task StartBatchAsync(List<OutfitEntry> targetOutfits)
-        {
-            if (targetOutfits.Count == 0) return;
-
-            if (!VRCSdkControlPanel.TryGetBuilder<IVRCSdkAvatarBuilderApi>(out var builder))
-            {
-                SetStatus("VRC SDK builder not available — open the VRChat SDK window first.", MessageType.Error);
-                return;
-            }
-
-            // NEW: Check for login before starting
-            if (!APIUser.IsLoggedIn)
-            {
-                SetStatus("Not logged in. Please open the VRChat SDK Control Panel and log in first.", MessageType.Error);
-                return;
-            }
-
-            // Validate blueprint IDs before doing anything
-            var badIds = targetOutfits
-                .Where(o => !string.IsNullOrWhiteSpace(o.BlueprintId) && !IsValidBlueprintId(o.BlueprintId))
-                .Select(o => o.Name).ToList();
-            if (badIds.Count > 0)
-            {
-                SetStatus("Invalid Blueprint ID on: " + string.Join(", ", badIds) +
-                          " — expected format avtr_<GUID>. Fix before uploading.", MessageType.Error);
-                return;
-            }
-
-            var ids = targetOutfits.Select(o => o.BlueprintId).Where(id => !string.IsNullOrWhiteSpace(id)).Distinct();
-            bool consented = await PreConsentAllAsync(ids);
-            if (!consented)
-            {
-                SetStatus("Upload cancelled — ownership not confirmed.", MessageType.Warning);
-                return;
-            }
-
-            // Build a flat queue of operations grouped by platform
-            var queue = new List<QueueItem>();
-            var platformOrder = new List<VRCPlatform> { VRCPlatform.Windows, VRCPlatform.Android, VRCPlatform.iOS };
-
-            VRCPlatform currentPlatform = GetCurrentPlatform();
-            if (platformOrder.Contains(currentPlatform))
-            {
-                platformOrder.Remove(currentPlatform);
-                platformOrder.Insert(0, currentPlatform); // Start with current platform to minimize switching
-            }
-
-            foreach (var plat in platformOrder)
-            {
-                foreach (var outfit in targetOutfits)
-                {
-                    bool buildsForPlat =
-                        (plat == VRCPlatform.Windows && outfit.BuildWindows) ||
-                        (plat == VRCPlatform.Android && outfit.BuildAndroid) ||
-                        (plat == VRCPlatform.iOS && outfit.BuildIOS);
-
-                    // Fallback: if no platforms selected for this outfit, build on the current active platform
-                    bool hasAny = outfit.BuildWindows || outfit.BuildAndroid || outfit.BuildIOS;
-                    if (!hasAny && plat == currentPlatform) buildsForPlat = true;
-
-                    if (buildsForPlat)
-                    {
-                        queue.Add(new QueueItem
-                        {
-                            outfit   = outfit.Name,
-                            id       = outfit.BlueprintId,
-                            platform = plat.ToString()
-                        });
-                    }
-                }
-            }
-
-            if (queue.Count == 0)
-            {
-                SetStatus("No platforms configured for the target outfits.", MessageType.Warning);
-                return;
-            }
-
-            StartQueuedBatch(queue, currentPlatform);
-        }
-
-        /// <summary>Arms the SessionState queue and kicks off processing.
-        /// Used by StartBatchAsync and by "Retry failed".</summary>
-        private void StartQueuedBatch(List<QueueItem> queue, VRCPlatform currentPlatform)
-        {
-            SaveBlendshapeSnapshot();
-            ClearBatchTiming();   // timing sums start from zero with every batch
-
-            // Save queue into Domain-Reload-proof SessionState
-            SaveQueue(SESSION_BATCH_QUEUE, queue);
-            SessionState.SetInt(SESSION_BATCH_TOTAL, queue.Count);
-            SessionState.SetInt(SESSION_BATCH_INDEX, 0);
-            SessionState.SetBool(SESSION_BATCH_ACTIVE, true);
-            SessionState.EraseString(SESSION_FAILED);
-            _failedDirty = true;
-            SessionState.SetString(SESSION_INITIAL_PLATFORM, currentPlatform.ToString());
-            SessionState.SetString(SESSION_BATCH_VERSION, _avatarVersion); // Capture the version from UI
-
-            _isBatchUploading = true;
-            _cts?.Dispose();
-            _cts = new CancellationTokenSource();
-
-            LogUpload($"Batch started — {queue.Count} upload(s): " +
-                      string.Join(", ", queue.Select(q => $"{q.outfit} ({q.platform})")));
-
-            _ = ProcessBatchQueueAsync();
-        }
-
-        private async Task ProcessBatchQueueAsync()
-        {
-            if (!SessionState.GetBool(SESSION_BATCH_ACTIVE, false)) return;
-            _isBatchUploading = true;
-            Repaint();
-
-            // Capture the token source for THIS run. _cts is replaced on every batch start and
-            // cancelled when the window closes, so reading the field again inside the loop can
-            // hand a later await a different (or missing) source than the one it started on.
-            var cts = _cts;
-            if (cts == null) _cts = cts = new CancellationTokenSource();
-            CancellationToken token = cts.Token;
-
-            try
-            {
-                while (true)
-                {
-                    if (token.IsCancellationRequested)
-                    {
-                        CancelBatch();
-                        return;
-                    }
-
-                    var queue = LoadQueue(SESSION_BATCH_QUEUE);
-                    if (queue.Count == 0)
-                    {
-                        FinishBatch();
-                        return;
-                    }
-
-                    int total = SessionState.GetInt(SESSION_BATCH_TOTAL, 0);
-                    int currentIndex = SessionState.GetInt(SESSION_BATCH_INDEX, 0);
-
-                    _batchIndex = currentIndex;
-                    _batchTotal = total;
-                    _batchSubProgress = 0.0f;
-
-                    string outfitName  = queue[0].outfit;
-                    string blueprintId = queue[0].id;
-                    VRCPlatform platform = ParsePlatform(queue[0].platform);
-
-                    if (platform != GetCurrentPlatform())
-                    {
-                        SetStatus($"Switching to {platform} for {outfitName}...", MessageType.Info);
-                        _batchSubProgress = 0.1f;
-                        Repaint();
-                        
-                        MarkPlatformSwitchStarted();
-                        if (!SwitchPlatform(platform))
-                        {
-                            ClearPlatformSwitchMark();
-                            throw new Exception($"Platform {platform} is not installed or supported.");
-                        }
-                        
-                        // IMPORTANT: The Platform Switch forces a Unity Domain Reload here.
-                        // All code execution is about to die. We wire up a backup hook to resume just in case
-                        // the switch finishes instantaneously without a reload, then intentionally exit.
-                        // (-= first so the handler can never be registered twice.)
-                        EditorApplication.update -= HandleResumeBatch;
-                        EditorApplication.update += HandleResumeBatch;
-                        return;
-                    }
-
-                    RecordPlatformSwitchIfPending(platform);
-
-                    SetStatus($"[{currentIndex + 1}/{total}] Activating {outfitName} ({platform})...", MessageType.Info);
-                    _batchSubProgress = 0.2f;
-                    Repaint();
-
-                    var outfit = _outfits.FirstOrDefault(o => o.Name == outfitName);
-                    if (outfit == null)
-                    {
-                        // If an outfit vanished mid-batch, report it as failed instead of
-                        // silently counting the skipped queue entry as a successful upload.
-                        var failedList = LoadQueue(SESSION_FAILED);
-                        failedList.Add(queue[0]);
-                        SaveQueue(SESSION_FAILED, failedList);
-                        _failedDirty = true;
-                        LogUpload($"FAIL  {outfitName} ({platform}): outfit no longer exists in the scene.");
-                        queue.RemoveAt(0);
-                        SaveQueue(SESSION_BATCH_QUEUE, queue);
-                        SessionState.SetInt(SESSION_BATCH_INDEX, currentIndex + 1);
-                        continue;
-                    }
-
-                    // t… = stopwatch readings for the upload log's TIME line (OutfitTiming.cs).
-                    double tStart = TimingNow();
-                    ActivateOutfit(outfit);
-                    double tActivated = TimingNow();
-                    FlushScene();
-                    double tSaved = TimingNow();
-                    _batchSubProgress = 0.3f;
-                    Repaint();
-                    await Task.Delay(1500, token);
-
-                    // Double-check platform before upload safeguard
-                    if (GetCurrentPlatform() != platform)
-                    {
-                        throw new Exception($"Critical Safety Check Failed: Queue expected {platform}, but Unity is currently on {GetCurrentPlatform()}.");
-                    }
-
-                    // --- Build & Upload Phase ---
-                    SetStatus($"[{currentIndex + 1}/{total}] Building & Uploading {outfitName} ({platform})...", MessageType.Info);
-                    _batchSubProgress = 0.4f;
-                    Repaint();
-                    
-                    if (!VRCSdkControlPanel.TryGetBuilder<IVRCSdkAvatarBuilderApi>(out var builder))
-                        throw new Exception("SDK Builder not available.");
-                    
-                    double tFetchStart = TimingNow();
-                    var avatar = await VRCApi.GetAvatar(blueprintId, cancellationToken: token);
-                    double tFetched = TimingNow();
-
-                    // Stamp the version into the description if one was typed in (not blank)
-                    string versionToSet = SessionState.GetString(SESSION_BATCH_VERSION, ""); // Use the version captured at batch start
-                    if (!string.IsNullOrWhiteSpace(versionToSet))
-                    {
-                        string stamped = StampVersion(avatar.Description, versionToSet);
-                        if (avatar.Description != stamped)
-                        {
-                            avatar.Description = stamped;
-                            Debug.Log($"[OutfitBatchUploader] Updating '{outfitName}' description for version: {versionToSet}");
-                        }
-
-                        // Save it for this specific outfit's blueprint ID so it's remembered across projects!
-                        AvatarVersionManager.SetVersion(blueprintId, versionToSet);
-                    }
-
-                    // The SDK's build / upload events split this one call into its phases.
-                    AttachSdkTiming(builder);
-                    ResetSdkTiming();
-                    double tSdkStart = TimingNow();
-                    await builder.BuildAndUpload(_avatarRoot, avatar, cancellationToken: token);
-                    RecordUploadTiming(outfitName, platform, tStart, tActivated, tSaved, tFetchStart, tFetched,
-                        tSdkStart, TimingNow(), queue.Count > 1 ? 2f : 0f);   // 2 s = the pause before the next upload, below
-
-                    // Successful upload! Pop from queue
-                    LogUpload($"OK    {outfitName} ({platform}) → {blueprintId}" +
-                              (string.IsNullOrWhiteSpace(versionToSet) ? "" : $"  v: {versionToSet}"));
-                    OutfitProjectData.MarkUploaded(outfit.Data, platform.ToString());
-                    _batchSubProgress = 1.0f;
-                    Repaint();
-                    queue.RemoveAt(0);
-                    SaveQueue(SESSION_BATCH_QUEUE, queue);
-                    SessionState.SetInt(SESSION_BATCH_INDEX, currentIndex + 1);
-
-                    if (queue.Count > 0)
-                        await Task.Delay(2000, token);
-                }
-            }
-            catch (OperationCanceledException)
-            {
-                CancelBatch();
-            }
-            catch (Exception ex)
-            {
-                HandleBatchError(ex);
-            }
-        }
-
-        private void HandleBatchError(Exception ex)
-        {
-            var queue = LoadQueue(SESSION_BATCH_QUEUE);
-            if (queue.Count == 0) { FinishBatch(); return; }
-
-            QueueItem failed = queue[0];
-            string outfitName = failed.outfit;
-            VRCPlatform platform = ParsePlatform(failed.platform);
-
-            // "rig" as a whole word only: a bare Contains("rig") also hit "copyright", "right" and
-            // "original", so e.g. an ownership or network error was skipped as a validation error
-            // — for every remaining outfit, without asking — instead of stopping to ask.
-            bool isValidation = ex.GetType().Name.Contains("Validation") ||
-                                ex.Message.Contains("bone") || ex.Message.Contains("Bone") ||
-                                RIG_WORD_REGEX.IsMatch(ex.Message) || ex.Message.Contains("humanoid") ||
-                                ex.Message.Contains("Chest") || ex.Message.Contains("validation");
-
-            string shortMsg = ex.Message.Length > 120 ? ex.Message.Substring(0, 120) + "…" : ex.Message;
-            string logMsg   = $"[OutfitBatchUploader] '{outfitName}' ({platform}) failed: {ex}";
-
-            // Remember the failed item so it can be retried after the batch
-            var failedList = LoadQueue(SESSION_FAILED);
-            failedList.Add(failed);
-            SaveQueue(SESSION_FAILED, failedList);
-            _failedDirty = true;
-
-            LogUpload($"FAIL  {outfitName} ({platform}): {ex.Message}");
-
-            if (isValidation)
-            {
-                Debug.LogWarning(logMsg);
-                SetStatus($"⚠ Skipped {outfitName} — validation error (see Console)", MessageType.Warning);
-                PopQueueAndContinue(queue);
-            }
-            else
-            {
-                Debug.LogError(logMsg);
-                SetStatus($"Error on {outfitName}: {shortMsg}", MessageType.Error);
-
-                bool cont = EditorUtility.DisplayDialog(
-                    "Upload Failed",
-                    $"Upload failed for '{outfitName}' on {platform}:\n{shortMsg}\n\nContinue with remaining queue?",
-                    "Continue", "Stop");
-
-                if (cont)
-                    PopQueueAndContinue(queue);
-                else
-                    CancelBatch();
-            }
-        }
-
-        private void PopQueueAndContinue(List<QueueItem> queue)
-        {
-            queue.RemoveAt(0);
-            SaveQueue(SESSION_BATCH_QUEUE, queue);
-            int currentIndex = SessionState.GetInt(SESSION_BATCH_INDEX, 0);
-            SessionState.SetInt(SESSION_BATCH_INDEX, currentIndex + 1);
-
-            _ = ProcessBatchQueueAsync();
-        }
-
-        private void FinishBatch()
-        {
-            int total = SessionState.GetInt(SESSION_BATCH_TOTAL, 0);
-            var failedList = LoadQueue(SESSION_FAILED);
-
-            int succeeded = total - failedList.Count;
-            if (succeeded < 0) succeeded = 0;
-
-            string summary = $"Queue complete — {succeeded}/{total} uploads finished.";
-            if (failedList.Count > 0)
-            {
-                summary += $"\n\nFailed/skipped ({failedList.Count}):\n• " +
-                           string.Join("\n• ", failedList.Select(f => $"{f.outfit} ({f.platform})")) +
-                           "\n\nUse \"Retry failed\" below, or fix the issues and upload them separately.";
-            }
-
-            var finalType = failedList.Count > 0 || succeeded < total ? MessageType.Warning : MessageType.Info;
-            LogUpload($"Batch finished — {succeeded}/{total} succeeded" +
-                      (failedList.Count > 0 ? $", failed: {string.Join(", ", failedList.Select(f => f.outfit))}" : "") + ".");
-            // Where the time went: full table in the log and the Console, one line in the status box.
-            string timingLine = FinishBatchTiming();
-            if (!string.IsNullOrEmpty(timingLine)) summary += "\n\n" + timingLine;
-
-            SessionState.SetString(SESSION_FINAL_STATUS_MSG, summary);
-            SessionState.SetInt(SESSION_FINAL_STATUS_TYPE, (int)finalType);
-
-            if (succeeded > 0 && succeeded == total)
-            {
-                SessionState.SetBool(SESSION_PLAY_SOUND_ON_WAKE, true);
-            }
-
-            RestoreBlendshapeSnapshot();
-
-            SessionState.SetBool(SESSION_BATCH_ACTIVE, false);
-            SessionState.EraseString(SESSION_BATCH_QUEUE);
-            SessionState.EraseInt(SESSION_BATCH_TOTAL);
-            SessionState.EraseInt(SESSION_BATCH_INDEX);
-            SessionState.EraseString(SESSION_BATCH_VERSION);
-            _isBatchUploading = false;
-            _batchIndex = _batchTotal;
-
-            if (failedList.Count > 0 || succeeded < total)
-                Debug.LogWarning($"[OutfitBatchUploader] {summary}");
-
-            if (!RestoreInitialPlatform())
-            {
-                // No domain reload is coming, so we can fire the handler logic immediately.
-                HandleFinishedBatch();
-            }
-            else
-            {
-                // A switch is coming. Clear the current status so it doesn't show a stale message before reload.
-                SetStatus("", MessageType.None);
-                Repaint();
-            }
-        }
-
-        private void CancelBatch()
-        {
-            LogUpload("Batch cancelled.");
-            FinishBatchTiming();   // what was measured up to here still goes to the log
-            SessionState.SetBool(SESSION_BATCH_ACTIVE, false);
-            SessionState.EraseString(SESSION_BATCH_QUEUE);
-            SessionState.EraseInt(SESSION_BATCH_TOTAL);
-            SessionState.EraseInt(SESSION_BATCH_INDEX);
-            SessionState.EraseString(SESSION_BATCH_VERSION);
-            _isBatchUploading = false;
-            RestoreBlendshapeSnapshot();
-            SetStatus("Batch upload cancelled.", MessageType.Warning);
-            Repaint();
-
-            RestoreInitialPlatform();
-        }
-
-        private bool RestoreInitialPlatform()
-        {
-            string initialPlatStr = SessionState.GetString(SESSION_INITIAL_PLATFORM, "");
-            if (string.IsNullOrEmpty(initialPlatStr)) return false;
-
-            bool switched = false;
-            if (Enum.TryParse(initialPlatStr, out VRCPlatform initialPlat) && initialPlat != GetCurrentPlatform())
-            {
-                SetStatus($"Restoring initial platform to {initialPlat}...", MessageType.Info);
-                Repaint();
-                SwitchPlatform(initialPlat);
-                switched = true;
-            }
-
-            SessionState.EraseString(SESSION_INITIAL_PLATFORM); // Clean up regardless
-            return switched;
-        }
-
-        [Serializable]
-        private class BlendShapeSnapshot
-        {
-            public List<string> names   = new List<string>();
-            public List<float>  weights = new List<float>();
-        }
-
-        private void SaveBlendshapeSnapshot()
-        {
-            if (_skinRenderer == null || _skinRenderer.sharedMesh == null) return;
-            var mesh = _skinRenderer.sharedMesh;
-            var snap = new BlendShapeSnapshot();
-            for (int i = 0; i < mesh.blendShapeCount; i++)
-            {
-                snap.names.Add(mesh.GetBlendShapeName(i));
-                snap.weights.Add(_skinRenderer.GetBlendShapeWeight(i));
-            }
-            SessionState.SetString("ShiroOutfit_BSSnap", JsonUtility.ToJson(snap));
-        }
-
-        private void RestoreBlendshapeSnapshot()
-        {
-            string snapStr = SessionState.GetString("ShiroOutfit_BSSnap", "");
-            if (string.IsNullOrEmpty(snapStr)) return;
-            if (_skinRenderer == null || _skinRenderer.sharedMesh == null)
-            {
-                SessionState.EraseString("ShiroOutfit_BSSnap");
-                return;
-            }
-
-            BlendShapeSnapshot snap = null;
-            try { snap = JsonUtility.FromJson<BlendShapeSnapshot>(snapStr); } catch { }
-            if (snap == null || snap.names == null || snap.weights == null ||
-                snap.names.Count != snap.weights.Count)
-            {
-                SessionState.EraseString("ShiroOutfit_BSSnap");
-                return;
-            }
-
-            Undo.RecordObject(_skinRenderer, "Restore blendshapes after batch");
-            var mesh = _skinRenderer.sharedMesh;
-            for (int i = 0; i < snap.names.Count; i++)
-            {
-                int idx = mesh.GetBlendShapeIndex(snap.names[i]);
-                if (idx >= 0) _skinRenderer.SetBlendShapeWeight(idx, snap.weights[i]);
-            }
-            EditorUtility.SetDirty(_skinRenderer);
-            EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
-            SessionState.EraseString("ShiroOutfit_BSSnap");
-        }
-
         // ============================================================
         //  Helpers
         // ============================================================
+        /// <summary>Runs an action after the current GUI pass. Things like registering a new parent object
+        /// change which controls get drawn, and doing that between Unity's Layout and Repaint passes throws
+        /// layout errors.</summary>
+        private void AfterGui(Action action)
+        {
+            EditorApplication.delayCall += () =>
+            {
+                if (this == null) return;   // window closed in between
+                action();
+                Repaint();
+            };
+        }
+
+        /// <summary>Starts work without waiting for it. Its errors end up in the Console instead of getting lost.</summary>
+        private static async void Begin(Task work)
+        {
+            try { await work; }
+            catch (Exception ex) { Debug.LogException(ex); }
+        }
+
+        /// <summary>Unity calls this ten times a second. Only the SDK's question needs it: it opens in another
+        /// window, so nothing here would notice.</summary>
+        private void OnInspectorUpdate()
+        {
+            if (IsBatchRunning && _run.InProgress?.stage == UploadStage.Confirming) Repaint();
+        }
 
         // ============================================================
         //  Smooth / momentum scrolling for the main outfit list.
@@ -2109,30 +1418,6 @@ namespace ShiroTools
 #endif
         }
 
-        /// <summary>Applies the version to the description according to the chosen mode:
-        /// 0 = description becomes the version string (classic behavior),
-        /// 1 = description is kept, a "v&lt;version&gt;" line is appended/updated at the end.</summary>
-        private static string StampVersion(string description, string version)
-        {
-            int mode = EditorPrefs.GetInt(PREFS_VERSION_MODE, 0);
-            if (mode == 0) return version;
-
-            string stamp = version.StartsWith("v", StringComparison.OrdinalIgnoreCase) ? version : "v" + version;
-
-            // Drop any previous version-stamp lines (e.g. "v1.2", "V2.0.1")
-            var lines = (description ?? "")
-                .Split('\n')
-                .Where(l => !System.Text.RegularExpressions.Regex.IsMatch(
-                    l.Trim(), @"^[vV]\d[\w\.\-]*$"))
-                .ToList();
-
-            while (lines.Count > 0 && string.IsNullOrWhiteSpace(lines[lines.Count - 1]))
-                lines.RemoveAt(lines.Count - 1);
-
-            lines.Add(stamp);
-            return string.Join("\n", lines).Trim();
-        }
-
         private void SetStatus(string msg, MessageType type)
         {
             _statusMessage = msg;
@@ -2227,11 +1512,5 @@ namespace ShiroTools
             public Vector2                     BlendShapeScroll;
         }
 
-        public enum VRCPlatform
-        {
-            Windows,
-            Android,
-            iOS
-        }
     }
 }

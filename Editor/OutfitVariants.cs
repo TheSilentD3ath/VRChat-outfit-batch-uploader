@@ -115,7 +115,7 @@ namespace ShiroTools
                     "Blendshapes, FaceEmo and platforms stay shared with this outfit."),
                     GUILayout.Width(82));
                 _newVariantDraft[baseEntry.Name] = EditorGUILayout.TextField(draft ?? "");
-                using (new EditorGUI.DisabledScope(error != null || _isBatchUploading || _isExpressBusy))
+                using (new EditorGUI.DisabledScope(error != null || IsBusy))
                 {
                     if (GUILayout.Button(new GUIContent("Add Variant", error ?? ""), GUILayout.Width(90)))
                     {
@@ -136,7 +136,7 @@ namespace ShiroTools
                 EditorGUILayout.LabelField(
                     $"Blendshapes, FaceEmo and platforms come from \"{variant.BaseName}\".",
                     EditorStyles.wordWrappedMiniLabel);
-                using (new EditorGUI.DisabledScope(_isBatchUploading || _isExpressBusy))
+                using (new EditorGUI.DisabledScope(IsBusy))
                 {
                     if (GUILayout.Button("Remove Variant", EditorStyles.miniButton, GUILayout.Width(100)))
                         AfterGui(() => RemoveVariant(variant));

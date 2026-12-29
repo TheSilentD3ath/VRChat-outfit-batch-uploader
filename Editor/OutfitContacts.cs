@@ -127,6 +127,25 @@ namespace ShiroTools
                 }
         }
 
+        /// <summary>One of the lights that <see cref="LightsFor"/> counts, to show in the scene.</summary>
+        private GameObject FirstLightOf(OutfitEntry outfit)
+        {
+            foreach (var light in _avatarRoot.GetComponentsInChildren<Light>(true))
+            {
+                if (light.lightmapBakeType == LightmapBakeType.Baked) continue;
+                var owner = _outfitsParent != null ? DirectChildUnder(_outfitsParent.transform, light.transform) : null;
+                if (owner != null && owner.gameObject != outfit.Go) continue;           // another outfit's
+                if (owner == null && _itemsParent != null)
+                {
+                    owner = DirectChildUnder(_itemsParent.transform, light.transform);
+                    if (owner != null && !ItemIncludedFor(outfit.Name, owner.name)) continue;
+                }
+                if (IsUnderEditorOnlyBelowOwner(light.transform, owner != null ? owner : _avatarRoot.transform)) continue;
+                return light.gameObject;
+            }
+            return null;
+        }
+
         private int LightsFor(OutfitEntry outfit)
         {
             int total = _lShared;
@@ -220,7 +239,7 @@ namespace ShiroTools
             ContactsFor(entry, out int net, out int total);
             int lights = LightsFor(entry);
             int pCost = _paramCost, pMax = _paramMax;
-            bool pc = GetCurrentPlatform() == VRCPlatform.Windows;
+            bool pc = GetCurrentPlatform() == UploadPlatform.Windows;
 
             using (new EditorGUILayout.HorizontalScope())
             {

@@ -1,16 +1,12 @@
 // ============================================================
-//  VRC Outfit Batch Uploader — Dry run & upload log module
+//  VRC Outfit Batch Uploader — this tool's own checks, dry run & upload log
 //  (partial class — lives alongside OutfitBatchUploader.cs)
 //
-//  Dry run: validates everything a batch would check — WITHOUT
-//  uploading anything — and shows a per-outfit report:
-//    • SDK builder available / logged in
-//    • Blueprint ID present + valid format, duplicate IDs
-//    • duplicate outfit names (would clash in saved settings)
-//    • platform toggles, contact hard cap, realtime lights
-//    • FaceEmo assignment pointing at a missing object,
-//      stray uncaptured FaceEmoPrefab
-//    • blendshape overrides configured but no skin mesh selected
+//  Own checks: what this tool can tell without the SDK — IDs and
+//  names that collide, missing objects, contacts, lights, mobile
+//  shaders. CheckOutfit covers one outfit, CheckAvatar the rest.
+//  The dry run prints them for every outfit in the batch; the new
+//  workspace shows them next to the SDK's checks.
 //
 //  Upload log: every batch/Express result is appended to
 //  ProjectSettings/ShiroOutfit_upload.log — unlike the Unity
@@ -25,9 +21,6 @@ using System.Linq;
 using System.Text;
 using UnityEditor;
 using UnityEngine;
-using VRC.Core;
-using VRC.SDK3A.Editor;
-using VRC.SDKBase.Editor;
 
 namespace ShiroTools
 {
@@ -67,6 +60,137 @@ namespace ShiroTools
         }
 
         // ============================================================
+        //  Own checks
+        // ============================================================
+        private static CheckResult Found(CheckSeverity severity, string title, string text, GameObject about = null) => new CheckResult
+        {
+            Source     = CheckSource.Tool,
+            Severity   = severity,
+            Title      = title,
+            Text       = text,
+            ObjectName = about != null ? about.name : "",
+            Select     = about != null ? (Action)(() => ShowInScene(about)) : null
+        };
+
+        private static void ShowInScene(GameObject go)
+        {
+            if (go == null) return;
+            Selection.activeGameObject = go;
+            EditorGUIUtility.PingObject(go);
+        }
+
+        /// <summary>What concerns every outfit of this avatar.</summary>
+        private List<CheckResult> CheckAvatar(Texts t)
+        {
+            var found = new List<CheckResult>();
+            if (_avatarRoot == null) return found;
+
+            // Variants hang on their outfit's name: renaming the outfit object hides them.
+            if (_outfitsParent != null)
+            {
+                var present = new HashSet<string>(_outfitsParent.transform.Cast<Transform>().Select(o => o.name));
+                foreach (var o in OutfitProjectData.GetOrphanedVariants(_avatarRoot.name, present))
+                    found.Add(Found(CheckSeverity.Warning, t.CheckVariant, t.VariantOrphaned(o.name, o.baseOutfit)));
+            }
+
+            // Everything is stored under the avatar's name, so two of the same name share one record.
+            int sameName = _avatarsInScene.Count(a => a != null && a.name == _avatarRoot.name);
+            if (sameName > 1)
+                found.Add(Found(CheckSeverity.Blocking, t.CheckAvatarName, t.AvatarNameShared(sameName, _avatarRoot.name), _avatarRoot));
+
+            var leftover = FindAvatarChild(FACEEMO_PREFAB_NAME);
+            if (leftover != null)
+                found.Add(Found(CheckSeverity.Warning, "FaceEmo", t.FaceEmoLeftover, leftover));
+            return found;
+        }
+
+        /// <summary>What concerns one outfit. Uses the budget counters: call RecomputeBudgetsNow() before
+        /// when they have to be exact.</summary>
+        private List<CheckResult> CheckOutfit(OutfitEntry o, Texts t)
+        {
+            var found = new List<CheckResult>();
+            void Add(CheckSeverity severity, string title, string text, GameObject about = null) =>
+                found.Add(Found(severity, title, text, about));
+
+            if (o.Go == null)
+            {
+                Add(CheckSeverity.Blocking, o.Name, t.OutfitGone);
+                return found;
+            }
+
+            // Blueprint ID
+            if (string.IsNullOrWhiteSpace(o.BlueprintId))
+                Add(CheckSeverity.Warning, t.CheckBlueprintId, t.IdMissing);
+            else if (!IsValidBlueprintId(o.BlueprintId))
+                Add(CheckSeverity.Blocking, t.CheckBlueprintId, t.IdInvalid(Truncate(o.BlueprintId, 40)));
+            else
+            {
+                var others = _outfits.Where(x => x != o && x.BlueprintId == o.BlueprintId).Select(x => x.Name).ToList();
+                if (others.Count > 0) Add(CheckSeverity.Blocking, t.CheckBlueprintId, t.IdShared(string.Join(", ", others)));
+                else                  Add(CheckSeverity.Ok, t.CheckBlueprintId, t.IdValid);
+            }
+
+            // Settings are saved under the outfit's name.
+            if (_outfits.Count(x => x.Name == o.Name) > 1)
+                Add(CheckSeverity.Blocking, t.CheckName, t.NameShared, o.Go);
+
+            // Platforms
+            var platforms = PlatformsOf(o);
+            if (platforms.Count == 0) Add(CheckSeverity.Warning, t.CheckPlatforms, t.NoPlatform(GetCurrentPlatform()));
+            else                      Add(CheckSeverity.Ok, t.CheckPlatforms, string.Join(", ", platforms));
+
+            // Contacts and lights
+            bool pc = GetCurrentPlatform() == UploadPlatform.Windows;
+            ContactsFor(o, out int networked, out int total);
+            if (total >= CONTACT_HARD_LIMIT)          Add(CheckSeverity.Blocking, t.CheckContacts, t.ContactsOverCap(total, CONTACT_HARD_LIMIT));
+            else if (networked > (pc ? 32 : 16))      Add(CheckSeverity.Warning, t.CheckContacts, t.ContactsVeryPoor(networked, pc));
+            else                                      Add(CheckSeverity.Ok, t.CheckContacts, t.ContactsFine(networked, total, CONTACT_HARD_LIMIT));
+
+            int lights = LightsFor(o);
+            if (lights > 0) Add(CheckSeverity.Warning, t.CheckLights, t.LightsFound(lights), FirstLightOf(o));
+
+            // FaceEmo and blendshapes
+            string faceEmo = GetFaceEmoName(o.SettingsName);
+            if (!string.IsNullOrEmpty(faceEmo) && FindAvatarChild(faceEmo) == null)
+                Add(CheckSeverity.Warning, "FaceEmo", t.FaceEmoGone(faceEmo));
+
+            if (o.BlendShapes.Count > 0 && (_skinRenderer == null || _skinRenderer.sharedMesh == null))
+                Add(CheckSeverity.Warning, t.CheckBlendshapes, t.NoSkinMesh);
+
+            // Android and iOS only accept the VRChat/Mobile shaders.
+            if (o.BuildAndroid || o.BuildIOS)
+            {
+                Renderer firstWrong = null;
+                var wrong = new HashSet<string>();
+                foreach (var renderer in CollectUploadRenderers(o))
+                    foreach (var material in renderer.sharedMaterials)
+                        if (material != null && material.shader != null &&
+                            !material.shader.name.StartsWith("VRChat/Mobile/", StringComparison.Ordinal))
+                        {
+                            wrong.Add($"{material.name} ({material.shader.name})");
+                            if (firstWrong == null) firstWrong = renderer;
+                        }
+
+                if (wrong.Count > 0)
+                    Add(CheckSeverity.Blocking, t.CheckMobileShaders,
+                        t.MobileShadersWrong(wrong.Count, string.Join(", ", wrong.Take(4)) + (wrong.Count > 4 ? ", …" : "")),
+                        firstWrong.gameObject);
+                else
+                    Add(CheckSeverity.Ok, t.CheckMobileShaders, t.MobileShadersFine);
+            }
+            return found;
+        }
+
+        private static List<UploadPlatform> PlatformsOf(OutfitEntry o)
+        {
+            var platforms = new List<UploadPlatform>();
+            if (o.BuildWindows) platforms.Add(UploadPlatform.Windows);
+            if (o.BuildAndroid) platforms.Add(UploadPlatform.Android);
+            if (o.BuildIOS)     platforms.Add(UploadPlatform.iOS);
+            return platforms;
+        }
+
+        // ============================================================
         //  Dry run
         // ============================================================
         private void RunDryRun()
@@ -74,141 +198,38 @@ namespace ShiroTools
             var sb = new StringBuilder();
             int problems = 0, warnings = 0;
 
-            void Err(string s)  { sb.AppendLine("  ✖ " + s); problems++; }
-            void Warn(string s) { sb.AppendLine("  ⚠ " + s); warnings++; }
-            void Ok(string s)   { sb.AppendLine("  ✓ " + s); }
+            void Add(CheckResult r)
+            {
+                if (r.Severity == CheckSeverity.Blocking) problems++;
+                if (r.Severity == CheckSeverity.Warning) warnings++;
+                string mark = r.Severity == CheckSeverity.Blocking ? "✖" : r.Severity == CheckSeverity.Warning ? "⚠" : "✓";
+                sb.AppendLine($"  {mark} {r.Title}: {r.Text}");
+            }
 
             sb.AppendLine($"Dry run — {DateTime.Now:yyyy-MM-dd HH:mm}");
             sb.AppendLine();
-
-            // ---- Global checks ----
             sb.AppendLine("General:");
-            if (!VRCSdkControlPanel.TryGetBuilder<IVRCSdkAvatarBuilderApi>(out _))
-                Err("VRC SDK builder not available — open the VRChat SDK Control Panel.");
-            else
-                Ok("SDK builder available.");
 
-            if (!APIUser.IsLoggedIn) Err("Not logged in to the VRChat SDK.");
-            else Ok("Logged in.");
+            using (SdkCompat.HoldPanel())
+                Add(SdkCompat.TryGetBuilder(out _)
+                    ? Found(CheckSeverity.Ok, "VRChat SDK", "Builder available.")
+                    : Found(CheckSeverity.Blocking, "VRChat SDK", "The builder is not available. Look for compile errors in the Console."));
+            Add(SdkCompat.IsSignedIn
+                ? Found(CheckSeverity.Ok, "Login", "Signed in to VRChat.")
+                : Found(CheckSeverity.Warning, "Login", "Not signed in yet. The upload uses the login stored in the VRChat SDK, if there is one."));
 
             var included = _outfits.Where(o => o.IncludeInBatch).ToList();
             if (included.Count == 0)
-                Err("No outfits have \"Include in batch\" checked.");
+                Add(Found(CheckSeverity.Blocking, "Batch", "No outfit has \"Include in batch\" checked."));
 
-            // Duplicate outfit names → their saved settings would collide
-            var dupNames = _outfits.GroupBy(o => o.Name).Where(g => g.Count() > 1).Select(g => g.Key).ToList();
-            foreach (var n in dupNames)
-                Err($"Two or more outfits are named \"{n}\" — their saved settings collide. Rename one.");
-
-            // Variants hang on their base outfit's NAME — renaming the outfit object hides them.
-            if (_avatarRoot != null && _outfitsParent != null)
-            {
-                var present = new HashSet<string>(_outfitsParent.transform.Cast<Transform>().Select(t => t.name));
-                foreach (var o in OutfitProjectData.GetOrphanedVariants(_avatarRoot.name, present))
-                    Warn($"Variant \"{o.name}\" belongs to \"{o.baseOutfit}\", which is no longer under " +
-                         $"\"{_outfitsParent.name}\" — the variant is hidden. Rename the outfit back to show it again.");
-            }
-
-            // Duplicate AVATAR names → the project store is keyed by avatar name, so two
-            // identically named avatars in the scene share ONE record. The outfit-name check
-            // above catches collisions within an avatar; this catches them across avatars,
-            // which is the case the Quick-pick row makes easy to walk into.
-            var dupAvatars = _avatarsInScene.Where(a => a != null)
-                                            .GroupBy(a => a.name)
-                                            .Where(g => g.Count() > 1)
-                                            .Select(g => g.Key).ToList();
-            foreach (var n in dupAvatars)
-            {
-                string msg = $"{_avatarsInScene.Count(a => a != null && a.name == n)} avatars in the scene are named " +
-                             $"\"{n}\" — settings are stored per avatar NAME, so they share one record " +
-                             "(Blueprint IDs, blendshapes, items, FaceEmo) and overwrite each other. Rename one.";
-                // Only a live danger once one of them is actually selected.
-                if (_avatarRoot != null && _avatarRoot.name == n) Err(msg);
-                else Warn(msg);
-            }
-
-            // Duplicate blueprint IDs across outfits → probably a paste error
-            var dupIds = _outfits.Where(o => !string.IsNullOrWhiteSpace(o.BlueprintId))
-                                 .GroupBy(o => o.BlueprintId).Where(g => g.Count() > 1).ToList();
-            foreach (var g in dupIds)
-                Err($"Outfits {string.Join(", ", g.Select(o => $"\"{o.Name}\""))} share the same Blueprint ID ({g.Key}) — they would overwrite each other.");
-
-            bool anyOverrides = _outfits.Any(o => o.BlendShapes.Count > 0);
-            if (anyOverrides && (_skinRenderer == null || _skinRenderer.sharedMesh == null))
-                Warn("Blendshape overrides are configured but no Avatar skin mesh is selected — they won't be applied.");
-
-            var strayFaceEmo = FindAvatarChild(FACEEMO_PREFAB_NAME);
-            if (strayFaceEmo != null)
-                Warn("An uncaptured \"FaceEmoPrefab\" exists — it would be merged into EVERY upload. Capture or delete it.");
-
-            // ---- Per-outfit checks ----
-            RecomputeBudgetsNow();   // synchronous — the report needs fresh numbers right now
+            RecomputeBudgetsNow();   // the report needs exact numbers right now
             EnsureItemsBuilt();
-            bool pc = GetCurrentPlatform() == VRCPlatform.Windows;
-
+            CheckAvatar(Texts.English).ForEach(Add);
             foreach (var o in included)
             {
                 sb.AppendLine();
                 sb.AppendLine($"Outfit \"{o.Name}\":");
-
-                if (o.Go == null) { Err("GameObject is missing from the scene."); continue; }
-
-                // Blueprint ID
-                if (string.IsNullOrWhiteSpace(o.BlueprintId))
-                    Warn("No Blueprint ID — Upload All would run first-time setup (Express/Advanced) for it.");
-                else if (!IsValidBlueprintId(o.BlueprintId))
-                    Err($"Blueprint ID \"{Truncate(o.BlueprintId, 40)}\" is not a valid avtr_<GUID> — batch refuses to start.");
-                else
-                    Ok("Blueprint ID looks valid.");
-
-                // Platforms
-                bool hasAny = o.BuildWindows || o.BuildAndroid || o.BuildIOS;
-                if (!hasAny)
-                    Warn($"No platform selected — falls back to the current platform ({GetCurrentPlatform()}).");
-                else
-                {
-                    var plats = new List<string>();
-                    if (o.BuildWindows) plats.Add("Windows");
-                    if (o.BuildAndroid) plats.Add("Android");
-                    if (o.BuildIOS)     plats.Add("iOS");
-                    Ok("Platforms: " + string.Join(", ", plats));
-                }
-
-                // Contacts / lights budget
-                ContactsFor(o, out int net, out int total);
-                if (total >= CONTACT_HARD_LIMIT)
-                    Err($"Contacts {total}/{CONTACT_HARD_LIMIT} — at/over the hard cap, the SDK will refuse the upload.");
-                else if (net > (pc ? 32 : 16))
-                    Warn($"Networked contacts {net} → rank \"Very Poor\" on {(pc ? "PC" : "Quest")}.");
-                else
-                    Ok($"Contacts {net} networked, {total}/{CONTACT_HARD_LIMIT} total.");
-
-                int lights = LightsFor(o);
-                if (lights > 0)
-                    Warn($"{lights} realtime light(s) upload with this outfit — avatars should have 0.");
-
-                // FaceEmo
-                string fe = GetFaceEmoName(o.SettingsName);
-                if (!string.IsNullOrEmpty(fe) && FindAvatarChild(fe) == null)
-                    Warn($"Assigned FaceEmo object \"{fe}\" is missing from the scene.");
-
-                // Quest/iOS shader compatibility (only VRChat/Mobile shaders are allowed on mobile avatars)
-                if (o.BuildAndroid || o.BuildIOS)
-                {
-                    var bad = new HashSet<string>();
-                    foreach (var rend in CollectUploadRenderers(o))
-                        foreach (var mat in rend.sharedMaterials)
-                            if (mat != null && mat.shader != null &&
-                                !mat.shader.name.StartsWith("VRChat/Mobile/", StringComparison.Ordinal))
-                                bad.Add($"{mat.name} ({mat.shader.name})");
-
-                    if (bad.Count > 0)
-                        Err($"Android/iOS build has {bad.Count} material(s) without a VRChat/Mobile shader — " +
-                            "the SDK will refuse the mobile upload: " +
-                            string.Join(", ", bad.Take(4)) + (bad.Count > 4 ? ", …" : ""));
-                    else
-                        Ok("All materials use VRChat/Mobile shaders (Quest/iOS-ready).");
-                }
+                CheckOutfit(o, Texts.English).ForEach(Add);
             }
 
             sb.AppendLine();

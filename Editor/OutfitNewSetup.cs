@@ -11,10 +11,10 @@
 //    3. Applies a default description, release status and content
 //       warning tags (with optional SPS/DPS auto-detection that
 //       adds the "Sexually Suggestive" tag automatically).
-//    4. Optionally accepts the auto-fixes the VRChat SDK proposes
-//       in its build alerts (best-effort, see TryApplySdkAutoFixes).
-//    5. Builds + uploads as a NEW avatar and writes the freshly
+//    4. Builds + uploads as a NEW avatar and writes the freshly
 //       created Blueprint ID back into the tool automatically.
+//  The SDK asks its question about upload rights itself; this tool
+//  neither answers it nor accepts SDK corrections on its own.
 //
 //  Defaults are configured in the "New Outfit Setup" section and
 //  stored in EditorPrefs so they persist across sessions.
@@ -24,18 +24,12 @@ using System;
 using System.IO;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
-using System.Threading;
 using System.Threading.Tasks;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
-using UnityEngine.UIElements;
 using VRC.Core;
-using VRC.SDK3A.Editor;
-using VRC.SDK3.Avatars.Components;
-using VRC.SDKBase.Editor;
 using VRC.SDKBase.Editor.Api;
 
 namespace ShiroTools
@@ -64,8 +58,6 @@ namespace ShiroTools
         private const string NS_THUMB_IMG   = "ShiroNewOutfit_ThumbImagePath";   // asset or absolute path
         private const string NS_BG_COLOR    = "ShiroNewOutfit_BgColor";          // html RGBA
         private const string NS_AUTO_SPS    = "ShiroNewOutfit_AutoDetectSps";
-        private const string NS_AUTO_FIX    = "ShiroNewOutfit_AutoApplyFixes";
-        private const string NS_AUTO_CONSENT = "ShiroNewOutfit_AutoConsent";
         private const string NS_TAG_PREFIX  = "ShiroNewOutfit_Tag_";             // + content tag
 
         // ---- Express resume (domain-reload-safe) ----
@@ -87,8 +79,6 @@ namespace ShiroTools
         private string _nsThumbImagePath;
         private Color  _nsBgColor = new Color(0.10f, 0.10f, 0.12f, 1f);
         private bool   _nsAutoSps;
-        private bool   _nsAutoFix;
-        private bool   _nsAutoConsent;
         private readonly Dictionary<string, bool> _nsTagDefaults = new Dictionary<string, bool>();
 
         // ---- UI state ----
@@ -121,8 +111,6 @@ namespace ShiroTools
             _nsThumbMode      = EditorPrefs.GetString(NS_THUMB_MODE, "scene");
             _nsThumbImagePath = EditorPrefs.GetString(NS_THUMB_IMG, "");
             _nsAutoSps        = EditorPrefs.GetBool(NS_AUTO_SPS, true);
-            _nsAutoFix        = EditorPrefs.GetBool(NS_AUTO_FIX, true);
-            _nsAutoConsent    = EditorPrefs.GetBool(NS_AUTO_CONSENT, true);
 
             string col = EditorPrefs.GetString(NS_BG_COLOR, "1A1A1FFF");
             if (ColorUtility.TryParseHtmlString("#" + col, out var parsed)) _nsBgColor = parsed;
@@ -140,8 +128,6 @@ namespace ShiroTools
             EditorPrefs.SetString(NS_THUMB_MODE, _nsThumbMode);
             EditorPrefs.SetString(NS_THUMB_IMG, _nsThumbImagePath ?? "");
             EditorPrefs.SetBool(NS_AUTO_SPS, _nsAutoSps);
-            EditorPrefs.SetBool(NS_AUTO_FIX, _nsAutoFix);
-            EditorPrefs.SetBool(NS_AUTO_CONSENT, _nsAutoConsent);
             EditorPrefs.SetString(NS_BG_COLOR, ColorUtility.ToHtmlStringRGBA(_nsBgColor));
             foreach (var tag in CONTENT_TAGS)
                 EditorPrefs.SetBool(NS_TAG_PREFIX + tag, _nsTagDefaults.TryGetValue(tag, out var b) && b);
@@ -300,12 +286,6 @@ namespace ShiroTools
                     EditorStyles.miniLabel);
             }
 
-            EditorGUILayout.Space(4);
-            _nsAutoFix = EditorGUILayout.ToggleLeft(
-                "Auto-accept the fixes the VRChat SDK proposes in its alerts (best-effort)", _nsAutoFix);
-            _nsAutoConsent = EditorGUILayout.ToggleLeft(
-                "Auto-confirm the SDK's copyright/ownership dialog (you still confirm once in this tool)", _nsAutoConsent);
-
             if (EditorGUI.EndChangeCheck())
                 SaveNewSetupDefaults();
         }
@@ -320,12 +300,12 @@ namespace ShiroTools
             {
                 EditorGUILayout.LabelField("First-time setup:", GUILayout.Width(96));
 
-                using (new EditorGUI.DisabledScope(_isBatchUploading || _isExpressBusy))
+                using (new EditorGUI.DisabledScope(IsBusy))
                 {
                     var old = GUI.backgroundColor;
                     GUI.backgroundColor = new Color(0.4f, 0.75f, 1f);
                     if (GUILayout.Button("⚡ Express setup", GUILayout.Height(22)))
-                        _ = ExpressSetupAsync(entry);
+                        AfterGui(() => Begin(ExpressSetupAsync(entry)));
                     GUI.backgroundColor = old;
 
                     bool advOpen = _nsAdvancedOutfit == entry.Name;
@@ -419,36 +399,48 @@ namespace ShiroTools
             }
 
             EditorGUILayout.Space(2);
-            using (new EditorGUI.DisabledScope(_isBatchUploading || _isExpressBusy))
+            using (new EditorGUI.DisabledScope(IsBusy))
             {
                 if (GUILayout.Button("Create & Upload as new avatar", GUILayout.Height(26)))
-                    _ = ExpressSetupAsync(entry, d);
+                    AfterGui(() => Begin(ExpressSetupAsync(entry, d)));
             }
         }
 
         // ============================================================
         //  Express / new-avatar creation flow
         // ============================================================
-        private bool _isExpressBusy;
+        [NonSerialized] private bool _isExpressBusy;   // after a script reload, TryResumeExpress decides anew
         private bool _expressQuietMode;   // true while the Upload-All gate runs several Express setups (one sound at the end instead of one per outfit)
 
-        private async Task ExpressSetupAsync(OutfitEntry entry, AdvancedDraft draft = null, bool skipConfirm = false)
+        /// <summary>Uploads an outfit as a new avatar. True when VRChat has it.</summary>
+        private async Task<bool> ExpressSetupAsync(OutfitEntry entry, AdvancedDraft draft = null, bool skipConfirm = false)
         {
-            _expressQuietMode = skipConfirm;
-            if (_avatarRoot == null) { SetStatus("No avatar root selected.", MessageType.Error); return; }
-            if (_outfitsParent == null) { SetStatus("No outfits parent found.", MessageType.Error); return; }
+            if (IsBusy) return false;
+            if (_avatarRoot == null)    { SetStatus("No avatar root selected.", MessageType.Error); return false; }
+            if (_outfitsParent == null) { SetStatus("No outfits parent found.", MessageType.Error); return false; }
 
-            if (!VRCSdkControlPanel.TryGetBuilder<IVRCSdkAvatarBuilderApi>(out var builder))
+            using (SdkCompat.HoldPanel())
             {
-                SetStatus("VRC SDK builder not available — open the VRChat SDK window first.", MessageType.Error);
-                return;
+                if (!await ConnectAsync() || this == null || _avatarRoot == null || IsBusy) return false;
+                _isExpressBusy = true;
+                _expressQuietMode = skipConfirm;
+                try
+                {
+                    return PrepareExpress(entry, draft, skipConfirm) && await UploadExpressAsync();
+                }
+                catch (Exception ex)
+                {
+                    Debug.LogException(ex);
+                    SetStatus("Express setup failed: " + Truncate(UploadProblem.From(ex).Text, 160), MessageType.Error);
+                    return false;
+                }
+                finally { EndExpress(); }
             }
-            if (!APIUser.IsLoggedIn)
-            {
-                SetStatus("Not logged in. Open the VRChat SDK Control Panel and log in first.", MessageType.Error);
-                return;
-            }
+        }
 
+        /// <summary>Everything before the upload. False when the person cancelled or something is missing.</summary>
+        private bool PrepareExpress(OutfitEntry entry, AdvancedDraft draft, bool skipConfirm)
+        {
             // Activate the target outfit FIRST (this outfit → Untagged, all others → EditorOnly)
             // so SPS/DPS auto-detection and tags reflect exactly what will be uploaded.
             ActivateOutfit(entry);
@@ -460,286 +452,228 @@ namespace ShiroTools
             string release = draft?.Release ?? _nsRelease;
             var tags = ComputeContentTags(entry, draft);
 
-            // One ownership confirmation (skipped when the batch setup-gate already confirmed)
+            // Skipped when the batch setup-gate already asked. The rights question is not part of this:
+            // the SDK asks it itself, before it builds.
             bool confirmed = skipConfirm || EditorUtility.DisplayDialog(
                 "Create new avatar",
                 $"This will register \"{entry.Name}\" as a BRAND-NEW VRChat avatar:\n\n" +
                 $"• Name: {name}\n" +
                 $"• Release: {release}\n" +
                 $"• Tags: {(tags.Count == 0 ? "none" : string.Join(", ", tags.Select(ContentTagLabel)))}\n\n" +
-                "Do you confirm that all content belongs to you and you have the rights to upload it?",
-                "Yes, create it", "Cancel");
-            if (!confirmed) { SetStatus("New-avatar setup cancelled.", MessageType.Warning); return; }
+                "The VRChat SDK will ask about your rights to the content next.",
+                "Create it", "Cancel");
+            if (!confirmed) { SetStatus("New-avatar setup cancelled.", MessageType.Warning); return false; }
 
-            _isExpressBusy = true;
             SetStatus($"Setting up new avatar for '{entry.Name}'…", MessageType.Info);
             Repaint();
 
-            try
+            // 1) Optionally optimize this outfit's textures (VRAM) before uploading
+            MaybeOptimizeDuringExpress(entry);
+
+            // 2) Resolve a thumbnail before clearing the shared PipelineManager state.
+            string thumbPath = ResolveThumbnailPath(entry, draft);
+            if (string.IsNullOrEmpty(thumbPath))
             {
-                // (Outfit already activated above so detection/tags matched the upload.)
-
-                // 1b) Optionally optimize this outfit's textures (VRAM) before uploading
-                MaybeOptimizeDuringExpress(entry);
-
-                // 2) Resolve a thumbnail before clearing the shared PipelineManager state.
-                string thumbPath = ResolveThumbnailPath(entry, draft);
-                if (string.IsNullOrEmpty(thumbPath))
-                {
-                    SetStatus("Could not produce a thumbnail — aborting.", MessageType.Error);
-                    _isExpressBusy = false;
-                    return;
-                }
-
-                // 3) Persist the complete resume record BEFORE any operation that may trigger
-                // a domain reload (scene save, asset refresh or SDK auto-fix).
-                SessionState.SetBool(SESSION_EXPRESS_PENDING, true);
-                SessionState.SetString(SESSION_EXPRESS_OUTFIT, entry.Name);
-                SessionState.SetString(SESSION_EXPRESS_THUMB, thumbPath);
-                SessionState.SetString(SESSION_EXPRESS_DESC, desc ?? "");
-                SessionState.SetString(SESSION_EXPRESS_NAME, name);
-                SessionState.SetString(SESSION_EXPRESS_TAGS, string.Join(";", tags));
-                SessionState.SetString(SESSION_EXPRESS_RELEASE, release);
-                // Quiet mode is a plain field, so a domain reload during the Upload-All gate
-                // resets it to false and the resumed upload plays the per-outfit confirm sound
-                // that quiet mode exists to suppress.
-                SessionState.SetBool(SESSION_EXPRESS_QUIET, _expressQuietMode);
-
-                // 4) Clear the Blueprint ID so the SDK creates a NEW avatar.
-                ClearBlueprintId();
-
-                // 5) Save the scene so the SDK sees the changes.
-                EditorSceneManager.SaveScene(SceneManager.GetActiveScene());
-                AssetDatabase.SaveAssets();
-
-                // 6) Optionally accept SDK auto-fixes (best-effort).
-                if (_nsAutoFix)
-                {
-                    int fixes = TryApplySdkAutoFixes(builder);
-                    if (fixes > 0)
-                    {
-                        SetStatus($"Applied {fixes} SDK auto-fix(es). Refreshing…", MessageType.Info);
-                        Repaint();
-                        AssetDatabase.Refresh();
-                        await Task.Delay(800);
-                    }
-                }
-
-                await ContinueExpressUploadAsync();
+                SetStatus("Could not produce a thumbnail — aborting.", MessageType.Error);
+                return false;
             }
-            catch (Exception ex)
-            {
-                Debug.LogError("[OutfitBatchUploader] Express setup failed: " + ex);
-                SetStatus("Express setup failed: " + Truncate(ex.Message, 140), MessageType.Error);
-                CleanupTempThumb(SessionState.GetString(SESSION_EXPRESS_THUMB, ""));
-                ClearExpressState();
-                _isExpressBusy = false;
-                Repaint();
-            }
+
+            // 3) Persist the complete resume record BEFORE any operation that may trigger
+            // a domain reload (scene save or asset refresh).
+            SessionState.SetBool(SESSION_EXPRESS_PENDING, true);
+            SessionState.SetString(SESSION_EXPRESS_OUTFIT, entry.Name);
+            SessionState.SetString(SESSION_EXPRESS_THUMB, thumbPath);
+            SessionState.SetString(SESSION_EXPRESS_DESC, desc ?? "");
+            SessionState.SetString(SESSION_EXPRESS_NAME, name);
+            SessionState.SetString(SESSION_EXPRESS_TAGS, string.Join(";", tags));
+            SessionState.SetString(SESSION_EXPRESS_RELEASE, release);
+            // Quiet mode is a plain field, so a domain reload during the Upload-All gate
+            // resets it to false and the resumed upload plays the per-outfit confirm sound
+            // that quiet mode exists to suppress.
+            SessionState.SetBool(SESSION_EXPRESS_QUIET, _expressQuietMode);
+
+            // 4) Clear the Blueprint ID so the SDK creates a NEW avatar.
+            ClearBlueprintId();
+
+            // 5) Save the scene so the SDK sees the changes.
+            EditorSceneManager.SaveScene(SceneManager.GetActiveScene());
+            AssetDatabase.SaveAssets();
+            return true;
         }
 
-        /// <summary>Performs the actual new-avatar build+upload from the resume record,
-        /// then writes the freshly created Blueprint ID back into the tool.</summary>
-        private async Task ContinueExpressUploadAsync()
+        /// <summary>Builds and uploads the new avatar from the resume record. True when VRChat has it.
+        /// Call while holding the SDK panel.</summary>
+        private async Task<bool> UploadExpressAsync()
         {
-            if (!SessionState.GetBool(SESSION_EXPRESS_PENDING, false)) { _isExpressBusy = false; return; }
-
-            // Make sure defaults (incl. _nsAutoConsent) are loaded — after a domain reload
-            // this runs BEFORE the GUI has drawn once, so they'd otherwise still be unset.
+            // After a domain reload this runs before the GUI has drawn once, so the defaults may be unset.
             LoadNewSetupDefaults();
             _expressQuietMode = SessionState.GetBool(SESSION_EXPRESS_QUIET, _expressQuietMode);
 
-            if (!VRCSdkControlPanel.TryGetBuilder<IVRCSdkAvatarBuilderApi>(out var builder))
-            {
-                SetStatus("VRC SDK builder not available.", MessageType.Error); _isExpressBusy = false; return;
-            }
-
             string outfitName = SessionState.GetString(SESSION_EXPRESS_OUTFIT, "");
-            string thumbPath  = SessionState.GetString(SESSION_EXPRESS_THUMB, "");
-            string desc       = SessionState.GetString(SESSION_EXPRESS_DESC, "");
             string name       = SessionState.GetString(SESSION_EXPRESS_NAME, outfitName);
-            string release    = SessionState.GetString(SESSION_EXPRESS_RELEASE, "private");
             var tags = SessionState.GetString(SESSION_EXPRESS_TAGS, "")
                         .Split(';').Where(s => !string.IsNullOrWhiteSpace(s)).ToList();
 
-            var pm = _avatarRoot != null ? _avatarRoot.GetComponentInChildren<PipelineManager>() : null;
-            if (pm == null)
+            if (AvatarPipeline() == null || !SdkCompat.TryGetBuilder(out var builder))
             {
-                SetStatus("No PipelineManager on the avatar.", MessageType.Error);
-                ClearExpressState(); _isExpressBusy = false; return;
+                SetStatus(AvatarPipeline() == null ? "No PipelineManager on the avatar." : "The VRChat SDK's builder is not available.",
+                    MessageType.Error);
+                return false;
             }
 
-            _isExpressBusy = true;
-            SetStatus($"Uploading new avatar '{name}'…", MessageType.Info);
+            SetStatus($"Uploading new avatar '{name}'… The VRChat SDK may ask about your rights to the content first.", MessageType.Info);
             Repaint();
 
             var newAvatar = new VRCAvatar
             {
                 Name          = name,
-                Description   = desc ?? "",
+                Description   = SessionState.GetString(SESSION_EXPRESS_DESC, "") ?? "",
                 Tags          = tags,
-                ReleaseStatus = release
+                ReleaseStatus = SessionState.GetString(SESSION_EXPRESS_RELEASE, "private")
             };
 
-            // Auto-confirm the SDK's copyright/ownership modal that pops up for a brand-new
-            // avatar (its content ID is only reserved mid-upload, so it can't be pre-agreed).
-            if (_nsAutoConsent) StartConsentWatcher();
-
+            string problem = null;
             try
             {
-                await builder.BuildAndUpload(_avatarRoot, newAvatar, thumbPath);
+                await builder.BuildAndUpload(_avatarRoot, newAvatar, SessionState.GetString(SESSION_EXPRESS_THUMB, ""));
+            }
+            catch (Exception ex) { problem = DescribeExpressProblem(ex); }
 
-                // The SDK writes the new ID onto the PipelineManager after a successful create.
-                // On some SDK versions that happens a moment AFTER BuildAndUpload returns,
-                // so poll for up to ~5 seconds (and re-resolve the component each try).
-                string newId = null;
-                for (int i = 0; i < 25 && string.IsNullOrWhiteSpace(newId); i++)
+            // The SDK writes the new ID onto the PipelineManager. On some versions that happens a
+            // moment AFTER BuildAndUpload returns, so wait up to ~5 seconds for it.
+            string newId = AvatarPipeline()?.blueprintId;
+            for (int i = 0; i < 25 && problem == null && string.IsNullOrWhiteSpace(newId); i++)
+            {
+                await Task.Delay(200);
+                newId = AvatarPipeline()?.blueprintId;
+            }
+            return await SettleExpressAsync(outfitName, newId ?? "", problem);
+        }
+
+        private static string DescribeExpressProblem(Exception ex)
+        {
+            var problem = UploadProblem.From(ex);
+            if (problem.Kind == ProblemKind.RightsDeclined) return "The rights question was answered with no.";
+
+            Debug.LogException(ex);
+            if (problem.Kind != ProblemKind.Validation) return problem.Text;
+            // The SDK's exception only says "validation failed". The reasons are in its check results.
+            var reasons = SdkCompat.ReadLastChecks().Results.Where(r => r.Severity == CheckSeverity.Blocking).Select(r => r.Text).Distinct();
+            return problem.Text + ": " + string.Join(" / ", reasons);
+        }
+
+        /// <summary>How it ended is VRChat's to say: the SDK can return without an error although the file
+        /// never arrived, and report an error although it did.</summary>
+        private async Task<bool> SettleExpressAsync(string outfitName, string newId, string problem)
+        {
+            bool? arrived = string.IsNullOrWhiteSpace(newId) ? false : await HasFileOnVRChatAsync(newId);
+
+            if (arrived == false)
+            {
+                string text = problem ?? "The VRChat SDK stopped without an error, but the avatar's file did not arrive.";
+                // The SDK treats an ID it finds on the avatar as an existing avatar, so this one cannot be used again.
+                string leftover = string.IsNullOrWhiteSpace(newId) ? ""
+                    : $" VRChat keeps an empty avatar from this attempt ({newId}); you can delete it there.";
+                if (leftover.Length > 0) ClearBlueprintId();
+                LogUpload($"FAIL  {outfitName} (Express new avatar): {text}{leftover}");
+                SetStatus($"No new avatar for '{outfitName}'. {Truncate(text, 300)}{leftover}", MessageType.Error);
+                return false;
+            }
+
+            // Persist straight into the project store — works even if the outfit list
+            // was rebuilt in the meantime and the UI entry object is stale/gone.
+            var entry = _outfits.FirstOrDefault(o => o.Name == outfitName);
+            var data = entry?.Data ?? (_avatarRoot != null
+                ? OutfitProjectData.GetOutfit(_avatarRoot.name, outfitName)
+                : null);
+            if (entry != null) entry.BlueprintId = newId;
+            if (data != null)
+            {
+                data.blueprintId = newId;
+                if (arrived == true) OutfitProjectData.MarkUploaded(data, GetCurrentPlatform().ToString());
+                else                 OutfitProjectData.Save();
+            }
+
+            if (arrived == null)
+            {
+                LogUpload($"CHECK {outfitName} (Express new avatar) → {newId}: VRChat could not be asked whether it arrived. {problem}");
+                SetStatus($"VRChat could not be asked whether the new avatar for '{outfitName}' arrived. " +
+                          "Look at it on VRChat before you upload it again.", MessageType.Warning);
+                return false;
+            }
+
+            LogUpload($"OK    {outfitName} (Express new avatar) → {newId}");
+            SetStatus($"✓ Created new avatar for '{outfitName}'  →  {newId}", MessageType.Info);
+            if (_soundEnabled && !_expressQuietMode) PlayConfirmSound();
+            return true;
+        }
+
+        /// <summary>Null when VRChat does not answer.</summary>
+        private static async Task<bool?> HasFileOnVRChatAsync(string blueprintId)
+        {
+            bool? answer = null;
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                if (attempt > 0) await Task.Delay(2000);
+                try
                 {
-                    var pmNow = _avatarRoot != null ? _avatarRoot.GetComponentInChildren<PipelineManager>() : pm;
-                    newId = pmNow != null ? pmNow.blueprintId : null;
-                    if (string.IsNullOrWhiteSpace(newId)) await Task.Delay(200);
+                    if (SdkCompat.ServedFile(await VRCApi.GetAvatar(blueprintId, forceRefresh: true)).Length > 0) return true;
+                    answer = false;
                 }
+                catch (Exception) { /* no answer this time */ }
+            }
+            return answer;
+        }
 
-                if (!string.IsNullOrWhiteSpace(newId))
+        private PipelineManager AvatarPipeline() =>
+            _avatarRoot != null ? _avatarRoot.GetComponentInChildren<PipelineManager>() : null;
+
+        /// <summary>Called from OnEnable (in the main file) to resume a new-avatar upload
+        /// if a domain reload interrupted the flow.</summary>
+        private void TryResumeExpress()
+        {
+            if (_isExpressBusy || !SessionState.GetBool(SESSION_EXPRESS_PENDING, false)) return;
+            if (IsBatchRunning) return; // batch takes priority
+            _isExpressBusy = true;
+            EditorApplication.update += HandleResumeExpress;
+        }
+
+        private void HandleResumeExpress()
+        {
+            if (EditorApplication.isCompiling || EditorApplication.isUpdating) return;
+            EditorApplication.update -= HandleResumeExpress;
+            Begin(ResumeExpressAsync());
+        }
+
+        private async Task ResumeExpressAsync()
+        {
+            string outfitName = SessionState.GetString(SESSION_EXPRESS_OUTFIT, "");
+            using (SdkCompat.HoldPanel())
+            {
+                try
                 {
-                    // Persist straight into the project store — works even if the outfit list
-                    // was rebuilt in the meantime and the UI entry object is stale/gone.
-                    var entry = _outfits.FirstOrDefault(o => o.Name == outfitName);
-                    var data = entry?.Data ?? (_avatarRoot != null
-                        ? OutfitProjectData.GetOutfit(_avatarRoot.name, outfitName)
-                        : null);
-                    if (entry != null) entry.BlueprintId = newId;
-                    if (data != null)
+                    if (!await ConnectAsync())
                     {
-                        data.blueprintId = newId;
-                        OutfitProjectData.MarkUploaded(data, GetCurrentPlatform().ToString());
+                        SetStatus($"Setting up '{outfitName}' was interrupted by a script reload. {_statusMessage} Then start Express again.",
+                            MessageType.Warning);
+                        return;
                     }
-                    LogUpload($"OK    {outfitName} (Express new avatar) → {newId}");
-                    SetStatus($"✓ Created new avatar for '{outfitName}'  →  {newId}", MessageType.Info);
-                    if (_soundEnabled && !_expressQuietMode) PlayConfirmSound();
+
+                    // With an ID on it, the SDK had already created the avatar on VRChat. Starting over would create a second one.
+                    string reserved = AvatarPipeline()?.blueprintId ?? "";
+                    if (reserved.Length == 0) await UploadExpressAsync();
+                    else await SettleExpressAsync(outfitName, reserved, "Unity reloaded its scripts before the avatar's file was sent.");
                 }
-                else
-                {
-                    LogUpload($"WARN  {outfitName} (Express new avatar): upload finished but no Blueprint ID appeared on the PipelineManager.");
-                    SetStatus($"Upload finished but no new Blueprint ID was detected. " +
-                              "Use the ▾ picker (☁ fetches your avatars) or paste the ID manually.", MessageType.Warning);
-                }
-            }
-            catch (Exception ex)
-            {
-                Debug.LogError("[OutfitBatchUploader] New-avatar upload failed: " + ex);
-                LogUpload($"FAIL  {outfitName} (Express new avatar): {ex.Message}");
-                SetStatus("New-avatar upload failed: " + Truncate(ex.Message, 140), MessageType.Error);
-            }
-            finally
-            {
-                StopConsentWatcher();
-                ClearExpressState();
-                _isExpressBusy = false;
-                CleanupTempThumb(thumbPath);
-                Repaint();
+                finally { EndExpress(); }
             }
         }
 
-        // ============================================================
-        //  Auto-confirm the SDK copyright/ownership modal
-        // ============================================================
-        private bool _consentWatcherActive;
-        private double _consentWatcherStarted;
-
-        private void StartConsentWatcher()
+        private void EndExpress()
         {
-            if (_consentWatcherActive) return;
-            _consentWatcherActive = true;
-            _consentWatcherStarted = EditorApplication.timeSinceStartup;
-            EditorApplication.update += ConsentWatcherTick;
-        }
-
-        private void StopConsentWatcher()
-        {
-            if (!_consentWatcherActive) return;
-            _consentWatcherActive = false;
-            EditorApplication.update -= ConsentWatcherTick;
-        }
-
-        private void ConsentWatcherTick()
-        {
-            // Safety timeout so the watcher never runs forever (e.g. 5 min)
-            if (EditorApplication.timeSinceStartup - _consentWatcherStarted > 300.0)
-            {
-                StopConsentWatcher();
-                return;
-            }
-            try { TryAutoConfirmCopyrightModal(); }
-            catch (Exception ex)
-            {
-                Debug.LogWarning("[OutfitBatchUploader] Auto-consent tick failed: " + ex.Message);
-            }
-        }
-
-        /// <summary>Finds a visible "copyright / ownership" modal in the SDK panel and clicks its OK button.
-        /// Best-effort: relies on SDK UI internals, wrapped so failure is harmless (you click OK yourself).</summary>
-        private void TryAutoConfirmCopyrightModal()
-        {
-            var panel = VRCSdkControlPanel.window;
-            if (panel == null) return;
-            var root = panel.rootVisualElement;
-            if (root == null) return;
-
-            foreach (var btn in root.Query<Button>("modal-action-button").ToList())
-            {
-                if (btn == null || btn.panel == null) continue;
-                if (btn.resolvedStyle.display == DisplayStyle.None) continue;
-
-                // Walk up to the owning Modal element
-                VisualElement modal = btn;
-                while (modal != null && modal.GetType().Name != "Modal") modal = modal.parent;
-                if (modal == null) continue;
-                if (modal.ClassListContains("d-none")) continue;     // hidden modal
-
-                if (!ModalLooksLikeCopyright(modal)) continue;
-
-                if (InvokeButtonClick(btn))
-                    Debug.Log("[OutfitBatchUploader] Auto-confirmed the SDK copyright/ownership dialog.");
-            }
-        }
-
-        private static bool ModalLooksLikeCopyright(VisualElement modal)
-        {
-            foreach (var label in modal.Query<Label>().ToList())
-            {
-                string txt = (label.text ?? "").ToLowerInvariant();
-                if (txt.Contains("necessary rights") || txt.Contains("copyright") ||
-                    txt.Contains("ownership") || txt.Contains("intellectual property"))
-                    return true;
-            }
-            return false;
-        }
-
-        /// <summary>Invokes a UIElements Button's click handlers via its Clickable manipulator.</summary>
-        private static bool InvokeButtonClick(Button btn)
-        {
-            try
-            {
-                var clickableProp = typeof(Button).GetProperty("clickable",
-                    BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-                var clickable = clickableProp?.GetValue(btn);
-                if (clickable == null) return false;
-
-                // Clickable.clicked is a field-like event → backing delegate field named "clicked"
-                var clickedField = clickable.GetType().GetField("clicked",
-                    BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-                if (clickedField?.GetValue(clickable) is Action clicked)
-                {
-                    clicked.Invoke();
-                    return true;
-                }
-            }
-            catch (Exception ex)
-            {
-                Debug.LogWarning("[OutfitBatchUploader] Could not invoke modal OK button: " + ex.Message);
-            }
-            return false;
+            CleanupTempThumb(SessionState.GetString(SESSION_EXPRESS_THUMB, ""));
+            ClearExpressState();
+            _isExpressBusy = false;
+            Repaint();
         }
 
         private void ClearExpressState()
@@ -752,26 +686,6 @@ namespace ShiroTools
             SessionState.EraseString(SESSION_EXPRESS_TAGS);
             SessionState.EraseString(SESSION_EXPRESS_RELEASE);
             SessionState.EraseBool(SESSION_EXPRESS_QUIET);
-        }
-
-        /// <summary>Called from OnEnable (in the main file) to resume a new-avatar upload
-        /// if a domain reload interrupted the flow.</summary>
-        private void TryResumeExpress()
-        {
-            if (!SessionState.GetBool(SESSION_EXPRESS_PENDING, false)) return;
-            if (SessionState.GetBool(SESSION_BATCH_ACTIVE, false)) return; // batch takes priority
-            _isExpressBusy = true;
-            EditorApplication.update += HandleResumeExpress;
-        }
-
-        private void HandleResumeExpress()
-        {
-            if (EditorApplication.isCompiling || EditorApplication.isUpdating) return;
-            if (!VRCSdkControlPanel.TryGetBuilder<IVRCSdkAvatarBuilderApi>(out _)) return;
-            if (!APIUser.IsLoggedIn) { SetStatus("Waiting for VRChat SDK login…", MessageType.Info); Repaint(); return; }
-
-            EditorApplication.update -= HandleResumeExpress;
-            _ = ContinueExpressUploadAsync();
         }
 
         // ============================================================
@@ -888,21 +802,6 @@ namespace ShiroTools
                 cur = cur.parent;
             }
             return false;
-        }
-
-        /// <summary>True if the transform lives inside a sibling outfit (a direct child of the
-        /// outfits parent) that is NOT the target outfit. Shared/body objects return false.</summary>
-        private bool BelongsToOtherOutfit(Transform t, OutfitEntry target)
-        {
-            if (_outfitsParent == null || target?.Go == null) return false;
-            Transform parentT = _outfitsParent.transform;
-
-            Transform cur = t;
-            while (cur != null && cur.parent != parentT)
-                cur = cur.parent;
-
-            if (cur == null) return false;          // not under the outfits parent → shared, keep
-            return cur.gameObject != target.Go;     // under a different outfit's root
         }
 
         // ---- Thumbnail ----
@@ -1107,63 +1006,6 @@ namespace ShiroTools
                 if (_tex != null) DestroyImmediate(_tex);
                 CleanupTempThumb(_path);
             }
-        }
-
-        // ---- SDK auto-fix (best-effort, reflection) ----
-        /// <summary>
-        /// Walks the SDK builder's internal alert lists (GUIErrors/GUIWarnings) and invokes
-        /// each issue's auto-fix action. This relies on SDK internals and is intentionally
-        /// defensive: any failure is swallowed and the normal (manual) SDK flow still works.
-        /// Returns the number of fixes invoked.
-        /// </summary>
-        private int TryApplySdkAutoFixes(object builder)
-        {
-            int applied = 0;
-            try
-            {
-                // The builder instance derives from VRCSdkControlPanelBuilder which holds the dicts.
-                Type t = builder.GetType();
-                FieldInfo errF = null, warnF = null;
-                while (t != null && (errF == null || warnF == null))
-                {
-                    errF  ??= t.GetField("GUIErrors",   BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-                    warnF ??= t.GetField("GUIWarnings", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-                    t = t.BaseType;
-                }
-
-                applied += InvokeFixesFromDict(errF?.GetValue(builder));
-                applied += InvokeFixesFromDict(warnF?.GetValue(builder));
-            }
-            catch (Exception ex)
-            {
-                Debug.LogWarning("[OutfitBatchUploader] Auto-fix pass skipped (SDK internals changed?): " + ex.Message);
-            }
-            return applied;
-        }
-
-        private int InvokeFixesFromDict(object dictObj)
-        {
-            int n = 0;
-            if (dictObj is not System.Collections.IDictionary dict) return 0;
-
-            foreach (System.Collections.DictionaryEntry kv in dict)
-            {
-                if (kv.Value is not System.Collections.IEnumerable list) continue;
-                foreach (var issueObj in list)
-                {
-                    if (issueObj == null) continue;
-                    var fixField = issueObj.GetType().GetField("fixThisIssue");
-                    if (fixField?.GetValue(issueObj) is Action fix)
-                    {
-                        try { fix(); n++; }
-                        catch (Exception ex)
-                        {
-                            Debug.LogWarning("[OutfitBatchUploader] An SDK auto-fix threw: " + ex.Message);
-                        }
-                    }
-                }
-            }
-            return n;
         }
     }
 }

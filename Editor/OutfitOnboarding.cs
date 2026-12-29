@@ -83,18 +83,6 @@ namespace ShiroTools
             Repaint();
         }
 
-        // IMGUI draws each event twice (layout, then input/repaint). An action that changes what
-        // the window shows must wait until the pass is over, or the two passes disagree.
-        private void AfterGui(Action action)
-        {
-            EditorApplication.delayCall += () =>
-            {
-                if (this == null) return;   // window closed in between
-                action();
-                Repaint();
-            };
-        }
-
         // ============================================================
         //  Card
         // ============================================================

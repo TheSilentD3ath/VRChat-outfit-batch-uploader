@@ -4,9 +4,9 @@
 //
 //  Measures where a batch spends its time, so that decisions
 //  about speeding it up rest on numbers instead of guesses.
-//  Every batch upload writes one TIME line to the upload log
-//  (ProjectSettings/ShiroOutfit_upload.log); the batch ends
-//  with a summary in the log, the Console and the status box.
+//  Every confirmed upload writes one TIME line to the upload log
+//  (ProjectSettings/ShiroOutfit_upload.log); the batch ends with
+//  a summary in the log, the Console and the status box.
 //
 //  Phases of one upload:
 //    activate   switching outfit, items, blendshapes, FaceEmo
@@ -15,10 +15,11 @@
 //    build      SDK: processing the avatar and packing its file
 //    upload     SDK: sending the file (its own fixed waits included)
 //    sdk other  SDK: checks before the build, hand-over, refresh
+//    check      asking VRChat whether the new version arrived
 //    tool wait  this tool's own fixed pauses
 //
-//  build / upload come from the SDK's public builder events
-//  (IVRCSdkBuilderApi). If an event does not fire, the phase is
+//  build / upload come from the SDK's public builder events, read
+//  in OutfitBatchRun.cs. If an event does not fire, the phase is
 //  printed as "?" and its time is counted under "sdk other".
 //  Express uploads of new avatars are not measured.
 // ============================================================
@@ -29,7 +30,6 @@ using System.IO;
 using System.Text;
 using UnityEditor;
 using UnityEngine;
-using VRC.SDK3A.Editor;
 
 namespace ShiroTools
 {
@@ -51,6 +51,7 @@ namespace ShiroTools
             public float build;
             public float upload;
             public float sdkOther;
+            public float check;
             public float toolWait;
             public int   buildMeasured;        // uploads where the SDK's build events fired
             public int   uploadMeasured;       // uploads where the SDK's upload events fired
@@ -61,110 +62,60 @@ namespace ShiroTools
             public float switchSeconds;
         }
 
-        // A Stopwatch, not EditorApplication.timeSinceStartup: it keeps counting while the
-        // editor is busy inside the build. It restarts with every domain reload, which is fine —
-        // one upload never spans a reload (the queue re-runs the interrupted item).
+        // A Stopwatch, not EditorApplication.timeSinceStartup: it keeps counting while the editor is
+        // busy inside the build. It restarts with every script reload, which is fine: one upload is
+        // never measured across a reload.
         private readonly System.Diagnostics.Stopwatch _timingClock = System.Diagnostics.Stopwatch.StartNew();
-        private IVRCSdkAvatarBuilderApi _timedBuilder;   // the builder our handlers are attached to
-        private double _tBuildStart = -1, _tBuildEnd = -1, _tUploadStart = -1, _tUploadEnd = -1;
-        private long   _timedBundleBytes;
-
         private double TimingNow() => _timingClock.Elapsed.TotalSeconds;
 
-        // ============================================================
-        //  SDK events
-        // ============================================================
-        /// <summary>Hooks the SDK's public build / upload events. Once per builder instance —
-        /// the SDK creates a new one whenever its panel is rebuilt or the domain reloads.</summary>
-        private void AttachSdkTiming(IVRCSdkAvatarBuilderApi builder)
+        /// <summary>Readings of one upload, in seconds on the timing clock. -1 = did not happen.</summary>
+        private sealed class UploadTimes
         {
-            if (builder == null || ReferenceEquals(_timedBuilder, builder)) return;
-            DetachSdkTiming();
+            public const int PAUSE_MS = 2000;   // between two uploads
 
-            builder.OnSdkBuildStart   += OnTimedBuildStart;
-            builder.OnSdkBuildSuccess += OnTimedBuildSuccess;
-            builder.OnSdkBuildFinish  += OnTimedBuildFinish;
-            builder.OnSdkUploadStart  += OnTimedUploadStart;
-            builder.OnSdkUploadFinish += OnTimedUploadFinish;
-            _timedBuilder = builder;
-        }
+            public double Start, Activated, Saved, SdkStart, SdkEnd;
+            public double Fetch, Check;         // durations
+            public double BuildStart = -1, BuildEnd = -1, UploadStart = -1, UploadEnd = -1;
+            public long FileBytes;
 
-        private void DetachSdkTiming()
-        {
-            if (_timedBuilder == null) return;
-            try
+            public static long SizeOf(string path)
             {
-                _timedBuilder.OnSdkBuildStart   -= OnTimedBuildStart;
-                _timedBuilder.OnSdkBuildSuccess -= OnTimedBuildSuccess;
-                _timedBuilder.OnSdkBuildFinish  -= OnTimedBuildFinish;
-                _timedBuilder.OnSdkUploadStart  -= OnTimedUploadStart;
-                _timedBuilder.OnSdkUploadFinish -= OnTimedUploadFinish;
+                try { return !string.IsNullOrEmpty(path) && File.Exists(path) ? new FileInfo(path).Length : 0; }
+                catch (Exception) { return 0; }
             }
-            catch (Exception) { /* a builder that is already gone — nothing to unhook */ }
-            _timedBuilder = null;
-        }
-
-        private void ResetSdkTiming()
-        {
-            _tBuildStart = _tBuildEnd = _tUploadStart = _tUploadEnd = -1;
-            _timedBundleBytes = 0;
-        }
-
-        // (object, object) on purpose: one signature fits EventHandler, EventHandler<string> and
-        // EventHandler<object> alike, which is what these five events use between them.
-        private void OnTimedBuildStart(object sender, object args)   { _tBuildStart = TimingNow(); }
-        private void OnTimedBuildFinish(object sender, object args)  { _tBuildEnd = TimingNow(); }
-        private void OnTimedUploadStart(object sender, object args)  { _tUploadStart = TimingNow(); }
-        private void OnTimedUploadFinish(object sender, object args) { _tUploadEnd = TimingNow(); }
-
-        /// <summary>The SDK passes the path of the file it just built.</summary>
-        private void OnTimedBuildSuccess(object sender, object args)
-        {
-            try
-            {
-                string path = args as string;
-                _timedBundleBytes = !string.IsNullOrEmpty(path) && File.Exists(path) ? new FileInfo(path).Length : 0;
-            }
-            catch (Exception) { _timedBundleBytes = 0; }
         }
 
         // ============================================================
         //  One upload
         // ============================================================
-        /// <summary>Writes the TIME line of one finished upload and adds it to the batch sums.
-        /// The t… arguments are TimingNow() readings; pauseAfterSeconds is the fixed pause the
-        /// queue takes before the next upload (it happens after this call, so it is passed in
-        /// rather than measured). Never throws — measuring must not be able to break an upload
-        /// that already succeeded.</summary>
-        private void RecordUploadTiming(string outfitName, VRCPlatform platform,
-            double tStart, double tActivated, double tSaved, double tFetchStart, double tFetched,
-            double tSdkStart, double tSdkEnd, float pauseAfterSeconds)
+        /// <summary>Writes the TIME line of a confirmed upload and adds it to the batch sums. Never throws:
+        /// measuring must not be able to break an upload that already succeeded.</summary>
+        private void RecordUploadTiming(UploadItem item, UploadTimes u, bool pauseAfter)
         {
             try
             {
-                float total    = (float)(tSdkEnd - tStart) + pauseAfterSeconds;
-                float activate = (float)(tActivated - tStart);
-                float save     = (float)(tSaved - tActivated);
-                float fetch    = (float)(tFetched - tFetchStart);
-                float sdk      = (float)(tSdkEnd - tSdkStart);
+                if (u.SdkEnd <= 0) return;   // confirmed after a script reload: its times are gone
 
-                // Only events of THIS call count: both stamps set, and not older than its start.
-                bool hasBuild  = _tBuildStart  >= tSdkStart && _tBuildEnd  >= _tBuildStart;
-                bool hasUpload = _tUploadStart >= tSdkStart && _tUploadEnd >= _tUploadStart;
-                float build    = hasBuild  ? (float)(_tBuildEnd  - _tBuildStart)  : 0f;
-                float upload   = hasUpload ? (float)(_tUploadEnd - _tUploadStart) : 0f;
+                float total    = (float)(TimingNow() - u.Start) + (pauseAfter ? UploadTimes.PAUSE_MS / 1000f : 0f);
+                float activate = (float)(u.Activated - u.Start);
+                float save     = (float)(u.Saved - u.Activated);
+                float fetch    = (float)u.Fetch;
+                float check    = (float)u.Check;
+                float sdk      = (float)(u.SdkEnd - u.SdkStart);
+
+                bool hasBuild  = u.BuildStart  >= 0 && u.BuildEnd  >= u.BuildStart;
+                bool hasUpload = u.UploadStart >= 0 && u.UploadEnd >= u.UploadStart;
+                float build    = hasBuild  ? (float)(u.BuildEnd  - u.BuildStart)  : 0f;
+                float upload   = hasUpload ? (float)(u.UploadEnd - u.UploadStart) : 0f;
                 float sdkOther = Mathf.Max(0f, sdk - build - upload);
-                float toolWait = Mathf.Max(0f, total - activate - save - fetch - sdk);
-                float megabytes = _timedBundleBytes / (1024f * 1024f);
+                float toolWait = Mathf.Max(0f, total - activate - save - fetch - sdk - check);
+                float megabytes = u.FileBytes / (1024f * 1024f);
 
-                string buildText  = hasBuild  ? Sec(build)  : "?";
-                string uploadText = hasUpload ? Sec(upload) : "?";
-                string sizeText   = megabytes > 0f ? " | file " + Sec(megabytes) + " MB" : "";
-
-                LogUpload("TIME  " + outfitName + " (" + platform + "): total " + Sec(total) + "s" +
+                LogUpload("TIME  " + item.outfit + " (" + item.platform + "): total " + Sec(total) + "s" +
                           " | activate " + Sec(activate) + " | save " + Sec(save) + " | fetch " + Sec(fetch) +
-                          " | build " + buildText + " | upload " + uploadText +
-                          " | sdk other " + Sec(sdkOther) + " | tool wait " + Sec(toolWait) + sizeText);
+                          " | build " + (hasBuild ? Sec(build) : "?") + " | upload " + (hasUpload ? Sec(upload) : "?") +
+                          " | sdk other " + Sec(sdkOther) + " | check " + Sec(check) + " | tool wait " + Sec(toolWait) +
+                          (megabytes > 0f ? " | file " + Sec(megabytes) + " MB" : ""));
 
                 var t = LoadBatchTiming();
                 t.uploads++;
@@ -175,6 +126,7 @@ namespace ShiroTools
                 t.build    += build;
                 t.upload   += upload;
                 t.sdkOther += sdkOther;
+                t.check    += check;
                 t.toolWait += toolWait;
                 if (hasBuild)  t.buildMeasured++;
                 if (hasUpload) t.uploadMeasured++;
@@ -210,7 +162,7 @@ namespace ShiroTools
 
         /// <summary>Call when the queue carries on with an upload: if a switch was under way,
         /// log how long it took until the SDK was ready again.</summary>
-        private void RecordPlatformSwitchIfPending(VRCPlatform arrivedOn)
+        private void RecordPlatformSwitchIfPending(UploadPlatform arrivedOn)
         {
             try
             {
@@ -279,6 +231,7 @@ namespace ShiroTools
                 AppendPhase(sb, "save", t.save, t.total, t.uploads, t.uploads);
                 AppendPhase(sb, "activate", t.activate, t.total, t.uploads, t.uploads);
                 AppendPhase(sb, "fetch", t.fetch, t.total, t.uploads, t.uploads);
+                AppendPhase(sb, "check", t.check, t.total, t.uploads, t.uploads);
                 AppendPhase(sb, "tool wait", t.toolWait, t.total, t.uploads, t.uploads);
                 if (t.sized > 0)
                 {

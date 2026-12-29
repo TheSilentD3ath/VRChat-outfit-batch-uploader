@@ -17,9 +17,6 @@ using System.Linq;
 using System.Threading.Tasks;
 using UnityEditor;
 using UnityEngine;
-using VRC.Core;
-using VRC.SDK3A.Editor;
-using VRC.SDKBase.Editor;
 
 namespace ShiroTools
 {
@@ -29,18 +26,16 @@ namespace ShiroTools
         private async Task StartBatchWithSetupAsync(List<OutfitEntry> includedAll)
         {
             if (includedAll == null || includedAll.Count == 0) return;
-            if (_isBatchUploading || _isExpressBusy) return;
+            if (IsBusy) return;
 
             var configured   = includedAll.Where(o => o != null && !string.IsNullOrWhiteSpace(o.BlueprintId)).ToList();
             var unconfigured = includedAll.Where(o => o != null && o.Go != null && string.IsNullOrWhiteSpace(o.BlueprintId)).ToList();
 
+            var notCreated = new List<string>();
+            string setupNote = "";
+
             if (unconfigured.Count > 0)
             {
-                if (!VRCSdkControlPanel.TryGetBuilder<IVRCSdkAvatarBuilderApi>(out _))
-                { SetStatus("Open the VRChat SDK window (and log in) to set up new outfits.", MessageType.Error); return; }
-                if (!APIUser.IsLoggedIn)
-                { SetStatus("Log in to the VRChat SDK to set up new outfits.", MessageType.Error); return; }
-
                 string names = string.Join("\n• ", unconfigured.Select(o => o.Name));
                 int choice = EditorUtility.DisplayDialogComplex(
                     "Set up new outfits",
@@ -50,6 +45,7 @@ namespace ShiroTools
 
                 if (choice == 1) { SetStatus("Upload cancelled.", MessageType.Warning); return; }
                 bool askEach = (choice == 2);
+                int created = 0;
 
                 foreach (var o in unconfigured)
                 {
@@ -70,14 +66,21 @@ namespace ShiroTools
                             var draft = _nsDrafts[o.Name];
                             var res = OutfitConfigWindow.Show(o.Name, _avatarRoot != null ? _avatarRoot.name : "", draft);
                             if (res != OutfitConfigWindow.Result.Create) continue; // skipped / closed
-                            await ExpressSetupAsync(o, draft, skipConfirm: true);
+                            if (await ExpressSetupAsync(o, draft, skipConfirm: true)) created++;
+                            else notCreated.Add(o.Name);
                             continue;
                         }
                         // d == 0 → Express
                     }
 
-                    await ExpressSetupAsync(o, null, skipConfirm: true);
+                    if (await ExpressSetupAsync(o, null, skipConfirm: true)) created++;
+                    else notCreated.Add(o.Name);
                 }
+
+                if (notCreated.Count > 0)
+                    setupNote = $"No new avatar was created for: {string.Join(", ", notCreated)}. The upload log has the reasons.";
+                else if (created > 0)
+                    setupNote = $"{created} new avatar(s) created.";
             }
 
             _expressQuietMode = false;
@@ -86,11 +89,12 @@ namespace ShiroTools
             // (Outfits just set up above were already uploaded on the current platform.)
             var toBatch = configured.Where(o => o.Go != null && !string.IsNullOrWhiteSpace(o.BlueprintId)).ToList();
             if (toBatch.Count > 0)
-                await StartBatchAsync(toBatch);
-            else if (unconfigured.Count > 0)
+                await StartBatchAsync(toBatch, setupNote);
+            else if (setupNote.Length > 0)
             {
-                SetStatus("Outfit setup complete.", MessageType.Info);
-                if (_soundEnabled) PlayConfirmSound();   // ONE sound for the whole setup run
+                // With a single outfit its own message says more than a summary.
+                if (unconfigured.Count > 1) SetStatus(setupNote, notCreated.Count > 0 ? MessageType.Warning : MessageType.Info);
+                if (notCreated.Count == 0) PlayConfirmSound();   // ONE sound for the whole setup run
             }
         }
 

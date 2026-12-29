@@ -1,31 +1,36 @@
 // ============================================================
 //  VRC Outfit Batch Uploader — SDK / Unity compatibility layer
 //
-//  Centralizes every reflection call into VRChat SDK or Unity
-//  internals. Method lookups are cached, failures produce one
-//  clear log message, and callers get a bool/result instead of
-//  re-implementing the same BindingFlags dance everywhere.
+//  The one place that touches the VRChat SDK beyond its public
+//  upload call, and Unity internals. What lives here:
+//    • the SDK's builder, also while its panel is closed;
+//    • signing in with the login the SDK has stored;
+//    • the SDK's rights question (asked by the SDK, answered by a
+//      person — never by this tool);
+//    • the results of the SDK's avatar checks;
+//    • which file VRChat serves for an avatar.
 //
-//  Why: the SDK renames/reorders internals between versions.
-//  With one choke point, an SDK update means fixing (or
-//  gracefully disabling) a feature in exactly one place.
+//  Only public SDK types appear as types here. Everything else is
+//  looked up by name: when an SDK update moves it, one feature
+//  reports "not available" and the plugin still compiles. How the
+//  SDK behaves was read from its source, versions 3.8.0 to 3.10.7;
+//  see project-memory/SDK_NOTES.md.
 // ============================================================
 
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Threading;
 using System.Threading.Tasks;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.UIElements;
 using VRC.Core;
 using VRC.SDK3A.Editor;
-using VRC.SDK3.Avatars.Components;
 using VRC.SDKBase;
-using VRC.SDKBase.Editor;
 using VRC.SDKBase.Editor.Api;   // VRCApi, VRCAvatar
-// The VRC import set OutfitBatchUploader.cs compiles with. Only VRCApi / VRCAvatar (public
-// SDK API) are referenced as types here; SDK internals are looked up by name — see FindType.
 
 namespace ShiroTools
 {
@@ -106,32 +111,297 @@ namespace ShiroTools
             return m;
         }
 
-        // ============================================================
-        //  VRCCopyrightAgreement.Agree(blueprintId) — internal
-        // ============================================================
-        public static async Task<bool> AgreeCopyrightAsync(string blueprintId)
+        /// <summary>A field of the type or one of its base types, whatever its visibility. Null when missing.</summary>
+        private static FieldInfo FindField(Type type, string name)
         {
-            // By name, not typeof(VRCCopyrightAgreement): that reference is what failed the first
-            // Unity compile of this file (CS0246). Public | NonPublic so the lookup also survives
-            // the SDK changing the method's visibility.
-            var type = FindType("VRCCopyrightAgreement", "Copyright pre-consent");
-            var m = type == null ? null : FindMethod(type, "Agree",
-                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static, "Copyright pre-consent");
-            if (m == null) return true;   // SDK dialog will appear normally instead
-            try
+            const BindingFlags ANY = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static |
+                                     BindingFlags.Instance | BindingFlags.DeclaredOnly;
+            for (var t = type; t != null; t = t.BaseType)
             {
-                return await (Task<bool>)m.Invoke(null, new object[] { blueprintId });
+                var field = t.GetField(name, ANY);
+                if (field != null) return field;
             }
-            catch (Exception ex)
+            return null;
+        }
+
+        // ============================================================
+        //  The builder, with or without an open SDK panel
+        // ============================================================
+        //  The SDK's builder belongs to a VRCSdkControlPanel object, but neither finding it nor
+        //  building and uploading with it touches the panel's interface. So while no panel is open,
+        //  a panel object that is never shown takes its place. Unity finds that same object when the
+        //  person opens the panel from the menu, and shows it: there is only ever one.
+        private static VRCSdkControlPanel _hiddenPanel;
+        private static int _holds;
+
+        /// <summary>True when the person has the SDK panel open, visible or in a background tab.</summary>
+        public static bool PanelIsOpen =>
+            VRCSdkControlPanel.window != null && VRCSdkControlPanel.window != _hiddenPanel;
+
+        /// <summary>Keeps the SDK's builder available until the result is disposed, without opening a window.
+        /// The person may open and close the SDK panel meanwhile.</summary>
+        public static IDisposable HoldPanel()
+        {
+            _holds++;
+            EnsurePanel();
+            return new PanelHold();
+        }
+
+        private static void EnsurePanel()
+        {
+            if (VRCSdkControlPanel.window != null) return;
+            var existing = Resources.FindObjectsOfTypeAll<VRCSdkControlPanel>().FirstOrDefault(p => p != null);
+            if (existing != null) VRCSdkControlPanel.window = existing;
+            else                  CreateHiddenPanel();
+        }
+
+        private sealed class PanelHold : IDisposable
+        {
+            private bool _released;
+            public void Dispose()
             {
-                Debug.LogWarning($"[OutfitBatchUploader] Pre-consent failed for {blueprintId}: {ex.Message}");
-                return true;   // proceed — SDK dialog is the fallback
+                if (_released) return;
+                _released = true;
+                if (--_holds == 0) DropHiddenPanel();
             }
         }
 
-        // (The former GetAvatars helpers lived here. They looked up VRCApi.GetAvatars, a method
-        //  that exists in no SDK from 3.3.0 to 3.10.6, so the avatar list never loaded. Listing
-        //  now goes through the SDK's public VRCApi.Get — see OutfitApiTools.FetchAvatarListAsync.)
+        private static void CreateHiddenPanel()
+        {
+            var panel = ScriptableObject.CreateInstance<VRCSdkControlPanel>();   // registers itself as VRCSdkControlPanel.window
+            panel.titleContent = new GUIContent("VRChat SDK");
+            // Opened from the menu, it becomes the person's own panel. From then on it is not ours to close.
+            panel.rootVisualElement.RegisterCallback<AttachToPanelEvent>(_ =>
+            {
+                if (_hiddenPanel == panel) _hiddenPanel = null;
+            });
+            _hiddenPanel = panel;
+            AssemblyReloadEvents.beforeAssemblyReload -= DropHiddenPanel;
+            AssemblyReloadEvents.beforeAssemblyReload += DropHiddenPanel;
+        }
+
+        private static void DropHiddenPanel()
+        {
+            var panel = _hiddenPanel;
+            _hiddenPanel = null;
+            if (panel != null) UnityEngine.Object.DestroyImmediate(panel);
+        }
+
+        /// <summary>The SDK's own lookup logs an error every time it finds no panel, so look first.</summary>
+        public static bool TryGetBuilder(out IVRCSdkAvatarBuilderApi builder)
+        {
+            builder = null;
+            if (_holds > 0) EnsurePanel();
+            return VRCSdkControlPanel.window != null && VRCSdkControlPanel.TryGetBuilder(out builder) && builder != null;
+        }
+
+        /// <summary>Opens or focuses the SDK panel. Only on a click.</summary>
+        public static void OpenPanel()
+        {
+            if (PanelIsOpen) VRCSdkControlPanel.window.Focus();
+            else if (!EditorApplication.ExecuteMenuItem("VRChat SDK/Show Control Panel"))
+                Debug.LogWarning("[OutfitBatchUploader] Could not open the VRChat SDK panel from its menu.");
+        }
+
+        // ============================================================
+        //  Signing in
+        // ============================================================
+        public enum Readiness { Ready, NotSignedIn, NoBuilder }
+
+        public static bool IsSignedIn => APIUser.IsLoggedIn;
+
+        /// <summary>Everything an upload needs from the SDK. Call while holding the panel.</summary>
+        public static async Task<Readiness> GetReadyAsync()
+        {
+            if (!TryGetBuilder(out _)) return Readiness.NoBuilder;
+            return await RestoreLoginAsync() ? Readiness.Ready : Readiness.NotSignedIn;
+        }
+
+        /// <summary>Signs in with the login the SDK itself has stored, the way opening its panel does. The
+        /// login data stays inside the SDK. False when there is none or VRChat does not accept it.</summary>
+        public static async Task<bool> RestoreLoginAsync()
+        {
+            if (APIUser.IsLoggedIn) return true;
+
+            API.SetOnlineMode(true);
+            if (!ConfigManager.RemoteConfig.IsInitialized())
+            {
+                var loaded = new TaskCompletionSource<bool>();
+                ConfigManager.RemoteConfig.Init(() => loaded.TrySetResult(true));
+                await Task.WhenAny(loaded.Task, Task.Delay(15000));
+            }
+            if (APIUser.IsLoggedIn) return true;      // the open panel was faster
+            if (!ApiCredentials.Load()) return false;
+
+            var answer = new TaskCompletionSource<bool>();
+            APIUser.InitialFetchCurrentUser(c => answer.TrySetResult(true), c => answer.TrySetResult(false));
+            await Task.WhenAny(answer.Task, Task.Delay(30000));
+            if (!APIUser.IsLoggedIn) return false;
+
+            // The SDK panel only loads this after its own login. Without it, it would not offer iOS.
+            if (ApiUserPlatforms.CurrentUserPlatforms == null && APIUser.CurrentUser != null)
+                ApiUserPlatforms.Fetch(APIUser.CurrentUser.id, _ => { }, null);
+            return true;
+        }
+
+        // ============================================================
+        //  The rights question
+        // ============================================================
+        /// <summary>Lets the SDK check the upload rights for an avatar. The SDK asks its question once per
+        /// avatar and editor session — as a Unity dialog, or inside its panel when that is open. This tool
+        /// never answers it. False = answered with no. SDK 3.8.0 has no such call and asks during the
+        /// upload instead; the result is then true, and the SDK's question still comes.</summary>
+        public static async Task<bool> AskForRightsAsync(VRCAvatar avatar, CancellationToken token)
+        {
+            var type = FindType("VRCCopyrightAgreement", "Asking for upload rights before the build");
+            var ask = type == null ? null : FindMethod(type, "CheckCopyrightAgreement",
+                BindingFlags.Public | BindingFlags.Static, "Asking for upload rights before the build");
+            if (ask == null) return true;
+
+            // The call wants a PipelineManager that carries an ID. A temporary one leaves the avatar alone.
+            var carrier = new GameObject("~OutfitUploaderRights") { hideFlags = HideFlags.HideAndDontSave };
+            try
+            {
+                var pipeline = carrier.AddComponent<PipelineManager>();
+                pipeline.blueprintId = avatar.ID;
+
+                var question = (Task)ask.Invoke(null, new object[] { pipeline, avatar });
+                var cancelled = new TaskCompletionSource<bool>();
+                using (token.Register(() => cancelled.TrySetResult(true)))
+                    await Task.WhenAny(question, cancelled.Task);
+                token.ThrowIfCancellationRequested();   // the question may stay open in the SDK panel; it leads nowhere now
+
+                await question;
+                return true;
+            }
+            catch (Exception ex) when (!(ex is OperationCanceledException) &&
+                                       UploadProblem.From(Unwrap(ex)).Kind == ProblemKind.RightsDeclined)
+            {
+                return false;
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(carrier);
+            }
+        }
+
+        private static Exception Unwrap(Exception ex) =>
+            ex is TargetInvocationException && ex.InnerException != null ? ex.InnerException : ex;
+
+        /// <summary>True while the question is open inside the SDK panel, where it is easy to miss. As a Unity
+        /// dialog it stops the editor, so there is nothing to look for.</summary>
+        public static bool RightsQuestionIsOpen()
+        {
+            if (!PanelIsOpen) return false;
+            var place = VRCSdkControlPanel.window.rootVisualElement?.Q("section-3");
+            return place != null && place.Children().Any(c => c.GetType().Name == "Modal" && !c.ClassListContains("d-none"));
+        }
+
+        // ============================================================
+        //  The SDK's avatar checks
+        // ============================================================
+        /// <summary>Runs the checks of the SDK's Builder tab for the avatar as it is in the scene right now.
+        /// Tools that change the avatar during the build have not run yet; the SDK checks again then.</summary>
+        public static CheckReport RunAvatarChecks(GameObject avatar)
+        {
+            if (avatar == null || !avatar.TryGetComponent<VRC_AvatarDescriptor>(out var descriptor))
+                return NotChecked("The avatar has no VRC Avatar Descriptor on its root object.");
+            if (BuildPipeline.isBuildingPlayer) return NotChecked("Unity is building right now.");
+
+            using (HoldPanel())
+            {
+                if (!TryGetBuilder(out var builder)) return NotChecked("The VRChat SDK's builder is not available.");
+                var panel = VRCSdkControlPanel.window;
+
+                var run = FindMethod(builder.GetType(), "CreateValidationsGUI",
+                    BindingFlags.Public | BindingFlags.Instance, "Showing the SDK's avatar checks");
+                var selected = FindField(builder.GetType(), "_selectedAvatar");
+                if (run == null || selected == null)
+                    return NotChecked("This VRChat SDK version keeps its checks where this tool cannot reach them.");
+
+                // Both are static: put back what an open panel was working with.
+                var instance = FindField(builder.GetType(), "_instance");
+                object selectedBefore = selected.GetValue(null), instanceBefore = instance?.GetValue(null);
+                try
+                {
+                    selected.SetValue(null, descriptor);
+                    run.Invoke(builder, new object[] { new VisualElement() });
+                    return ReadChecks(panel);
+                }
+                catch (Exception ex)
+                {
+                    return NotChecked("The VRChat SDK's checks stopped with an error: " + Unwrap(ex).Message);
+                }
+                finally
+                {
+                    selected.SetValue(null, selectedBefore);
+                    instance?.SetValue(null, instanceBefore);
+                    if (PanelIsOpen && !ReferenceEquals(selectedBefore, descriptor)) AskPanelToCheckAgain(builder);
+                }
+            }
+        }
+
+        /// <summary>What the SDK's last checks found, for example those of a build that just failed.</summary>
+        public static CheckReport ReadLastChecks() =>
+            VRCSdkControlPanel.window == null
+                ? NotChecked("The VRChat SDK's builder is not available.")
+                : ReadChecks(VRCSdkControlPanel.window);
+
+        private static CheckReport NotChecked(string because) =>
+            new CheckReport { Known = false, UnknownBecause = because, CheckedAt = DateTime.Now };
+
+        private static void AskPanelToCheckAgain(object builder)
+        {
+            var handler = builder.GetType().GetProperty("OnShouldRevalidate")?.GetValue(builder) as EventHandler;
+            handler?.Invoke(builder, EventArgs.Empty);
+        }
+
+        private static CheckReport ReadChecks(VRCSdkControlPanel panel)
+        {
+            var finished = panel.GetType().GetProperty("CheckedForIssues")?.GetValue(panel) as bool?;
+            var errors = FindField(panel.GetType(), "GUIErrors");
+            var warnings = FindField(panel.GetType(), "GUIWarnings");
+            if (finished != true || errors == null || warnings == null)
+                return NotChecked("The VRChat SDK did not finish its checks.");
+
+            var report = new CheckReport { Known = true, CheckedAt = DateTime.Now };
+            AddResults(report, errors.GetValue(panel), CheckSeverity.Blocking);
+            AddResults(report, warnings.GetValue(panel), CheckSeverity.Warning);
+            // The SDK shows its performance ranking and hints next to the warnings; neither needs a decision.
+            AddResults(report, FindField(panel.GetType(), "GUIStats")?.GetValue(panel), CheckSeverity.Info, "performance");
+            AddResults(report, FindField(panel.GetType(), "GUIInfos")?.GetValue(panel), CheckSeverity.Info);
+            return report;
+        }
+
+        private static void AddResults(CheckReport report, object issuesByObject, CheckSeverity severity, string title = "")
+        {
+            if (!(issuesByObject is IDictionary all)) return;
+            foreach (DictionaryEntry entry in all)
+            {
+                if (!(entry.Value is IEnumerable issues)) continue;
+                foreach (var issue in issues)
+                {
+                    string text = FindField(issue.GetType(), "issueText")?.GetValue(issue) as string;
+                    if (string.IsNullOrWhiteSpace(text)) continue;
+                    report.Results.Add(new CheckResult
+                    {
+                        Source   = CheckSource.Sdk,
+                        Severity = severity,
+                        Title    = title,
+                        Text     = text.Trim(),
+                        Select   = FindField(issue.GetType(), "showThisIssue")?.GetValue(issue) as Action,
+                        Fix      = FindField(issue.GetType(), "fixThisIssue")?.GetValue(issue) as Action
+                    });
+                }
+            }
+        }
+
+        // ============================================================
+        //  What VRChat has
+        // ============================================================
+        /// <summary>The file VRChat serves for this avatar on the platform Unity is on. Every upload gets a
+        /// new address, so a changed one proves that an upload arrived. "" = nothing uploaded yet.</summary>
+        public static string ServedFile(VRCAvatar avatar) => avatar.GetLatestAssetUrlForCurrentPlatform() ?? "";
 
         // ============================================================
         //  VRCApi.UpdateAvatarImage — parameter order varies per version

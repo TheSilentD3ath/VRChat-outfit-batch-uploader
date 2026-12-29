@@ -20,7 +20,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Reflection;
 using System.Threading.Tasks;
 using UnityEditor;
 using UnityEngine;
@@ -35,7 +34,7 @@ namespace ShiroTools
         //  Fetch my avatars
         // ============================================================
         private List<VRCAvatar> _fetchedAvatars;
-        private bool _isFetchingAvatars;
+        [NonSerialized] private bool _isFetchingAvatars;   // Unity would carry a stuck "true" over a script reload
 
         private async Task<bool> EnsureAvatarsFetchedAsync(bool force = false)
         {
@@ -59,7 +58,7 @@ namespace ShiroTools
             catch (Exception ex)
             {
                 Debug.LogError("[OutfitBatchUploader] Could not fetch avatar list: " + ex);
-                SetStatus("Could not fetch avatars: " + Truncate(ex.Message, 120), MessageType.Error);
+                SetStatus("Could not fetch avatars: " + Truncate(UploadProblem.From(ex).Text, 160), MessageType.Error);
                 return false;
             }
             finally
@@ -136,7 +135,7 @@ namespace ShiroTools
                 });
             }
             menu.AddSeparator("");
-            menu.AddItem(new GUIContent("↻ Refresh list"), false, () => _ = EnsureAvatarsFetchedAsync(true));
+            menu.AddItem(new GUIContent("↻ Refresh list"), false, () => Begin(EnsureAvatarsFetchedAsync(true)));
             menu.ShowAsContext();
         }
 
@@ -205,7 +204,7 @@ namespace ShiroTools
             }
 
             // Preview first — upload only happens when the user confirms in the window.
-            ThumbPreviewWindow.Open(path, () => _ = UploadThumbnailAsync(entry, path));
+            ThumbPreviewWindow.Open(path, () => Begin(UploadThumbnailAsync(entry, path)));
         }
 
         private async Task UploadThumbnailAsync(OutfitEntry entry, string thumbPath)
