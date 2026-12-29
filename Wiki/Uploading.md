@@ -1,12 +1,16 @@
 # Uploading
 
+[Documentation home](Home.md) · [Deutsch](Deutsch.md)
+
+**Release baseline: v3.3.0**
+
 ## Per-outfit buttons
 
 The compact card header keeps **Select**, **Ping**, **Upload**, batch inclusion, and the platform summary visible. Expand the card to edit the Blueprint ID and platform targets or access VRAM, thumbnail, blendshape, item, and FaceEmo tools.
 
-- **Select** — activates a single outfit in the scene (sets tags, Blueprint ID, blendshapes, items, FaceEmo) **without** uploading. Great for previewing what would be uploaded. The avatar's Blueprint ID always follows the active entry: for an outfit or variant that has none yet, it is cleared, so an upload from the VRChat SDK window cannot overwrite another outfit's avatar. If the cleared ID is not used by any outfit in the tool, it is written to the Console, and **Ctrl+Z** undoes the Select.
+- **Select** — activates a single outfit in the scene (sets tags, Blueprint ID, blendshapes, items, FaceEmo) **without** uploading. Great for previewing what would be uploaded. Verify the PipelineManager Blueprint ID before uploading manually from the SDK, especially when selecting an outfit without a stored ID. The automatic clearing fix is documented under Unreleased and is not part of v3.3.0.
 - **Upload** — activates + uploads that single outfit (only shown once it has a Blueprint ID).
-- **⚡ Express / ⚙ Advanced** — shown when the outfit has no Blueprint ID yet. See [[New Outfit Setup|New-Outfit-Setup]].
+- **⚡ Express / ⚙ Advanced** — shown when the outfit has no Blueprint ID yet. See [New Outfit Setup](New-Outfit-Setup.md).
 
 ## Upload All (guided batch)
 
@@ -36,6 +40,9 @@ Switching the Unity build target forces a **domain reload** (scripts recompile, 
 
 ## Safety & convenience
 
+> [!WARNING]
+> Back up the scene, verify Blueprint IDs and release status, and review the dry run. Domain reload recovery is not crash recovery. SDK ownership confirmation remains your responsibility.
+
 - **Ownership confirmation** is asked once up front (not per outfit mid-batch).
 - The SDK's **copyright/ownership dialog** for new-avatar uploads is auto-confirmed (best-effort; you still confirm once in the tool).
 - **Login & platform checks** run before building to avoid mid-batch failures.
@@ -46,6 +53,8 @@ Switching the Unity build target forces a **domain reload** (scripts recompile, 
 - Queue and resume state are cleaned up after completion or cancellation.
 
 ## Upload log and timing
+
+> Unreleased — not part of v3.3.0. See the *Unreleased* section of the changelog.
 
 Every upload is recorded in `ProjectSettings/ShiroOutfit_upload.log`. The **Log** button next to **Dry run** opens it.
 
@@ -66,6 +75,8 @@ Besides the result (`OK` / `FAIL`), each batch upload writes a `TIME` line showi
 `build` and `upload` come from events the VRChat SDK sends. If the SDK does not send one, the phase is shown as `?` and its time is counted under `sdk other`. Express uploads of new avatars are not measured.
 
 ## Blueprint IDs from your account
+
+> The buttons exist in v3.3.0 but never returned avatars there. They work from the *Unreleased* version on.
 
 Instead of pasting an `avtr_…` ID you can take it from your VRChat account:
 

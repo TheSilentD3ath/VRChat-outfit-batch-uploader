@@ -1,5 +1,9 @@
 # New Outfit Setup (Express / Advanced)
 
+[Documentation home](Home.md) · [Deutsch](Deutsch.md)
+
+**Release baseline: v3.3.0**
+
 Any outfit **without a Blueprint ID** is treated as new and shows inline **⚡ Express setup** and **⚙ Advanced** buttons in its row.
 
 ## ⚡ Express setup (one click)
@@ -7,7 +11,7 @@ Any outfit **without a Blueprint ID** is treated as new and shows inline **⚡ E
 Express does the whole first-time dance automatically:
 
 1. **Activates** the outfit (this outfit `Untagged`, others `EditorOnly`) so what's measured/uploaded matches reality.
-2. *(optional)* **Optimizes textures** — see [[Texture / VRAM optimization|VRAM-Optimization]].
+2. *(optional)* **Optimizes textures** — see [Texture / VRAM optimization](VRAM-Optimization.md).
 3. **Clears** the `PipelineManager` blueprint ID so the SDK registers a brand-new avatar.
 4. *(optional)* **Accepts the SDK's proposed auto-fixes** (best-effort).
 5. **Captures a thumbnail** — scene camera with a solid filled background, or a default image.
@@ -37,4 +41,4 @@ Configured once in the dedicated **Defaults** tab (saved in EditorPrefs) and app
 
 - Keep the **VRChat SDK Control Panel open and logged in** while using Express.
 - If an auto-fix triggers a script recompile / domain reload, the upload **resumes automatically** when the editor settles.
-- Express uploads on the **current platform**. For other platforms, run [[Uploading|Uploading]] → Upload All again afterward.
+- Express uploads on the **current platform**. For other platforms, run [Uploading](Uploading.md) → Upload All again afterward.

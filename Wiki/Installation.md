@@ -1,5 +1,9 @@
 # Installation
 
+[Documentation home](Home.md) · [Deutsch](Deutsch.md)
+
+**Release baseline: v3.3.0**
+
 ## Requirements
 
 - **Unity 2022.x** (tested on 2022.3.x)
@@ -7,7 +11,7 @@
 
 ## Install
 
-1. Copy this package's folder (the one containing the `Editor` folder) into your project's `Assets` folder.
+1. Back up your avatar project. Import the [published v3.3.0 Unity package](https://github.com/TheSilentD3ath/VRChat-outfit-batch-uploader/releases/tag/3.3.0), or copy the folder containing `Editor` into your project's `Assets` folder. Avoid duplicate installations.
 2. Unity compiles the scripts automatically.
 3. Open the window via **Tools → Shiro → Outfit Batch Uploader**.
 
@@ -26,7 +30,7 @@ The tool references no third-party types directly, so it compiles and runs witho
 
 ## Updating
 
-Replace the old `Editor` folder with the new one. Settings (Blueprint IDs, defaults, per-outfit selections) are stored in Unity **EditorPrefs** / **SessionState** and your scene, not in the scripts, so they survive updates.
+Back up your scene and both `ProjectSettings/ShiroOutfit_data.json` and `ProjectSettings/ShiroOutfit_versions.json` before updating. Import the new package into the existing installation. Per-outfit data and versions live in those JSON files (with `.bak` recovery); global defaults remain in EditorPrefs. SessionState holds transient queue state. Install platform build modules as needed. Releases are currently paused during the reliability refactor.
 
 ## License
 

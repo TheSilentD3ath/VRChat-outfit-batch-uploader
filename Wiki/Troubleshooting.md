@@ -1,5 +1,9 @@
 # Troubleshooting
 
+[Documentation home](Home.md) · [Deutsch](Deutsch.md)
+
+**Release baseline: v3.3.0**
+
 ### "VRC SDK builder not available" / "Not logged in"
 Open the **VRChat SDK Control Panel** (VRChat SDK → Show Control Panel) and **log in**. Keep it open while uploading and during Express setup.
 
@@ -13,10 +17,10 @@ This step uses SDK UI internals and is best-effort. If it can't act (different S
 Express uploads on the **current platform** only. Run **Upload All** again — the outfit now has a Blueprint ID and will be included for its other ticked platforms.
 
 ### My facial expressions are wrong / doubled
-You likely have an **uncaptured `FaceEmoPrefab`** (it merges onto every outfit), or two outfits' FaceEmo objects are both `Untagged`. Open the outfit's [[FaceEmo]] foldout — it warns about a stray prefab. Capture it for the right outfit or delete it, then **Select** the outfit to re-apply tags.
+You likely have an **uncaptured `FaceEmoPrefab`** (it merges onto every outfit), or two outfits' FaceEmo objects are both `Untagged`. Open the outfit's [FaceEmo](FaceEmo.md) foldout — it warns about a stray prefab. Capture it for the right outfit or delete it, then **Select** the outfit to re-apply tags.
 
 ### The Parameters counter looks too high
-If the avatar uses **VRCFury**, the shown value is **pre-compression** (marked "(VRCFury)"); VRCFury shrinks synced parameters at build, so the real synced cost is lower. See [[Budget counters|Budget-Counters]].
+If the avatar uses **VRCFury**, the shown value is **pre-compression** (marked "(VRCFury)"); VRCFury shrinks synced parameters at build, so the real synced cost is lower. See [Budget counters](Budget-Counters.md).
 
 ### Contacts count seems off vs. the SDK
 The counter shows **networked** contacts for the rank (local-only contacts, e.g. SPS senders, are excluded) and `total/256` for the hard cap. It reflects the **currently active** outfit — press **Select** to refresh for a specific outfit.
@@ -31,4 +35,4 @@ Platform switches cause a domain reload; the queue resumes automatically once Un
 Validation errors (rig/humanoid/bones, etc.) on a single outfit are logged and skipped so the rest continue. The end-of-batch summary lists skipped outfits — fix those and upload them separately.
 
 ### Settings disappeared
-Blueprint IDs, defaults and per-outfit selections are stored in **EditorPrefs** (per machine/per Unity). Switching machines or clearing EditorPrefs loses them; the avatars on VRChat are unaffected. Re-paste IDs or re-capture as needed.
+Outfit configuration is stored in `ProjectSettings/ShiroOutfit_data.json`, versions in `ProjectSettings/ShiroOutfit_versions.json`; both retain `.bak` copies. Global defaults are stored in EditorPrefs. Back up these files before recovery; do not overwrite a working backup. If an ID is wrong, stop uploading and verify the intended avatar in the SDK. For bug reports include the tool, Unity and SDK versions, reproduction steps and sanitized Console output or `ProjectSettings/ShiroOutfit_upload.log`. Never publish credentials, private assets or personal avatar IDs.

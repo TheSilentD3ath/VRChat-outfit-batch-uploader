@@ -1,5 +1,9 @@
 # Getting Started
 
+[Documentation home](Home.md) · [Deutsch](Deutsch.md)
+
+**Release baseline: v3.3.0**
+
 ## The core concept
 
 You have **one avatar** with **many outfits**, and you want each outfit to be its own uploaded VRChat avatar.
@@ -13,19 +17,17 @@ Avatar (VRCAvatarDescriptor + PipelineManager)
 │   ├── Outfit_A      ← Untagged when active  → uploaded
 │   ├── Outfit_B      ← EditorOnly            → stripped
 │   └── Outfit_C      ← EditorOnly            → stripped
-└── Items             ← optional accessories (see [[Items]])
+└── Items             ← optional accessories (see [Items](Items.md))
 ```
 
 ## First launch
 
-The first time you open the tool on a computer — and only if you've never used it before — a short guide appears in the window. It takes you through four steps: choose your avatar, add the Outfits and Items objects (it can create both for you), add your first outfit, and connect it to VRChat. Each step ticks itself off as you do it. You can skip it at any time; the **?** at the top right brings it back.
-
-After the guide, a few one-time tips appear next to Items, Batch Upload and the VRAM counter. If you have used the tool before, you won't see any of this.
+Open the tool via **Tools → Shiro → Outfit Batch Uploader**. Back up the scene and project, verify the avatar root and skin, and start with a single test outfit. A guided first-run onboarding card is documented under Unreleased in the changelog; it is not part of v3.3.0.
 
 ## The top bar
 
 1. **Avatar root** — drag your avatar's root GameObject here (auto-detected if there's only one avatar in the scene).
-2. **Avatar skin** — the `SkinnedMeshRenderer` that has the blendshapes (auto-detected). Used for [[Blendshapes]] overrides.
+2. **Avatar skin** — the `SkinnedMeshRenderer` that has the blendshapes (auto-detected). Used for [Blendshapes](Blendshapes.md) overrides.
 3. **Outfits parent** — the name of the GameObject holding your outfits as direct children (default `Outfits`).
 4. **Base Version** — *(optional)* a version string (e.g. `v1.2`) that gets stamped into the VRChat description of every uploaded outfit.
 
@@ -35,7 +37,7 @@ After the guide, a few one-time tips appear next to Items, Batch Upload and the 
 - **New Outfit** filters the list to outfits that still need their first Blueprint ID.
 - **Defaults** contains the shared Express Setup, thumbnail, optimization, item, and backup settings.
 
-The batch upload controls stay below the scrolling outfit list so they remain accessible even on avatars with many outfits. See [[Interface|User-Interface]].
+The batch upload controls stay below the scrolling outfit list so they remain accessible even on avatars with many outfits. See [Interface](User-Interface.md).
 
 ## Your first upload
 
@@ -44,9 +46,9 @@ The batch upload controls stay below the scrolling outfit list so they remain ac
 2. Press **Upload** on that row (or tick **Include in batch** and use **Upload All**).
 
 **Brand-new outfit (no ID yet):**
-1. Just press **⚡ Express setup** on the outfit row — the tool creates a new avatar, uploads it, and fills in the new ID for you. See [[New Outfit Setup|New-Outfit-Setup]].
+1. Just press **⚡ Express setup** on the outfit row — the tool creates a new avatar, uploads it, and fills in the new ID for you. See [New Outfit Setup](New-Outfit-Setup.md).
 
-That's it. From there, explore per-outfit [[Items]], [[FaceEmo]], [[Budget counters|Budget-Counters]], and [[Texture / VRAM optimization|VRAM-Optimization]].
+That's it. From there, explore per-outfit [Items](Items.md), [FaceEmo](FaceEmo.md), [Budget counters](Budget-Counters.md), and [Texture / VRAM optimization](VRAM-Optimization.md).
 
 ## Where settings live
 

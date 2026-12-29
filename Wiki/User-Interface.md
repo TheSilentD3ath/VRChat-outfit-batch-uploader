@@ -1,5 +1,9 @@
 # Interface
 
+[Documentation home](Home.md) · [Deutsch](Deutsch.md)
+
+**Release baseline: v3.3.0**
+
 v3.3 organizes the window around the work you are doing instead of placing every control on one long page.
 
 ## Outfits

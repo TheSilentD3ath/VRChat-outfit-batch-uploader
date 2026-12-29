@@ -1,5 +1,9 @@
 # Items (accessories)
 
+[Documentation home](Home.md) · [Deutsch](Deutsch.md)
+
+**Release baseline: v3.3.0**
+
 Keep accessory objects (props, weapons, jewelry, …) under a second configurable parent (default **Items**) and choose, **per outfit**, which of them upload with that outfit.
 
 ```
@@ -38,22 +42,12 @@ In **Defaults → Items (accessories)** you set:
 
 Outfits you haven't set per-item yet inherit these defaults; toggling an item on an outfit overrides the default for that outfit.
 
-## Variants: one outfit, several item sets
+## Development preview: variants
 
-Want the same outfit on VRChat more than once — say *Black Dress* plain and *Black Dress* with a bag? Make a **variant** instead of duplicating the outfit object.
-
-1. Open the outfit's details and type a name next to **New variant**, e.g. `With Bag`.
-2. Press **Add Variant**. It appears indented under the outfit as `↳ With Bag`, with the outfit's current item selection already ticked.
-3. Change its items, then upload it as a new avatar with **Express**. On VRChat it is named `Black Dress – With Bag`.
-
-Each variant has its **own** name, item selection, Blueprint ID, batch tick and upload history. It **shares** blendshapes, FaceEmo and build platforms with its outfit: change those on the outfit and every variant follows.
-
-**Remove Variant** in the variant's details forgets it in this tool. The avatar on VRChat is not deleted.
-
-Variants are attached to the outfit's **name**. If you rename the outfit object, its variants are hidden until you rename it back; the dry run tells you when that happens.
+Outfit variants are documented under Unreleased in the changelog and are not included in the published v3.3.0 package. Do not rely on them in a release workflow yet.
 
 ## Notes
 
 - Item inclusion is stored per avatar **and** per outfit in `ProjectSettings/ShiroOutfit_data.json`; legacy EditorPrefs values are migrated automatically when first read.
-- Items count toward an outfit's [[Budget counters|Budget-Counters]] (contacts/lights) only when included for that outfit.
-- The optional [[Texture / VRAM optimizer|VRAM-Optimization]] can include the textures of the items selected for the current outfit. This setting is disabled by default because texture-import changes affect the shared texture asset globally.
+- Items count toward an outfit's [Budget counters](Budget-Counters.md) (contacts/lights) only when included for that outfit.
+- The optional [Texture / VRAM optimizer](VRAM-Optimization.md) can include the textures of the items selected for the current outfit. This setting is disabled by default because texture-import changes affect the shared texture asset globally.

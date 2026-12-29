@@ -1,12 +1,16 @@
 # Budget counters (per outfit)
 
-Each outfit row shows a live one-line budget for what actually uploads with that outfit — the outfit's own components + its included [[Items]] + shared/body components, **ignoring** `EditorOnly` objects and other outfits.
+[Documentation home](Home.md) · [Deutsch](Deutsch.md)
+
+**Release baseline: v3.3.0**
+
+Each outfit row shows a live one-line budget for what actually uploads with that outfit — the outfit's own components + its included [Items](Items.md) + shared/body components, **ignoring** `EditorOnly` objects and other outfits.
 
 ```
 ◆ Contacts 14 (Good) · 22/256    ☀ Lights 0    ⚙ Params 86/256
 ```
 
-Everything is colour-coded green / yellow / red and recomputed about twice a second (one scene scan, bucketed per outfit, so it stays fast even with many outfits).
+Values use restrained performance warnings, with red reserved for hard limits and blockers, and recomputed about twice a second (one scene scan, bucketed per outfit, so it stays fast even with many outfits).
 
 ## ◆ Contacts
 
@@ -31,5 +35,5 @@ Expression-parameter memory (avatar-wide), `cost / 256`.
 
 ## Notes
 
-- The counter reflects the **currently active** outfit's selection. Press **Select** on an outfit to update the numbers for it.
+- The editor counter estimates each outfit's configured selection. Verify the final result against the SDK after building; optional integrations may change the result.
 - Thresholds and the 256 caps come straight from the VRChat SDK's own performance data.
