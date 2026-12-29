@@ -101,6 +101,20 @@ Read this section before changing UI, workflow state or SDK integration.
 These are design targets. Keep the current workflows usable during migration.
 “Soft Precision” and “Outfit Studio” are working names only.
 
+### Visual references — open both PNGs before UI work
+
+Inspect the actual images with your image viewer or Read tool. If unavailable,
+report that limitation. Preserve the visual hierarchy, spacing rhythm, cool
+palette, small status shark, clear selection and persistent batch actions.
+Adapt exact dimensions, artwork, controls and docking to Unity and user testing.
+Compare the first Unity renders against both concepts and document intentional
+differences. These are illustrative mockups. All names, checks and metrics are
+sample data. Populate the product from actual project and SDK state.
+
+![Dark outfit browser and validation](project-memory/design/outfits.png)
+
+![Light per-build performance inspector](project-memory/design/performance.png)
+
 ### Purpose and references
 
 Help creators turn one base avatar into multiple outfits and optimize each
