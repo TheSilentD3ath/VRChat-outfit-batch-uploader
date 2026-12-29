@@ -70,3 +70,27 @@ Das Hauptfenster ist als `partial class OutfitBatchUploader` auf mehrere
 Editor-Dateien verteilt. Neue Funktionen gehören in die fachlich passende
 Partial-Datei. Gemeinsamer Zustand soll die vorhandene Persistenz in
 `OutfitProjectData.cs` und die vorhandenen Domain-Reload-Mechanismen nutzen.
+
+## Entwicklungsziel 4.0.0 – SDK und Bedienung
+
+- Das offizielle VRChat SDK bleibt installiert und übernimmt Validierung,
+  Build und Upload. Der normale Ablauf soll nach dem Unity-Start ohne manuell
+  geöffnetes oder sichtbar aufspringendes SDK Control Panel funktionieren.
+  Eine interne Instanz ist zulässig, sofern sie zuverlässig funktioniert.
+  Ein vom Nutzer geöffnetes Panel bleibt jederzeit separat bedienbar.
+  Fenster, Fokus und Layout des Nutzers nicht verändern.
+- Erforderliche SDK-Dialoge bleiben sichtbar und bedienbar. Insbesondere die
+  Bestätigung der Rechte an den Inhalten niemals automatisch beantworten.
+  Abbruch respektieren. Bei einer offenen Rückfrage die Queue pausieren.
+- SDK-Warnungen und Fehler beim betroffenen Avatar oder Outfit anzeigen.
+  Verfügbare Korrekturen gezielt anbieten und anschließend erneut validieren.
+  Fehlende Prüfergebnisse als unbekannt behandeln. Keine Freigabe vortäuschen.
+- Vor Änderungen den tatsächlichen Builder-Lebenszyklus untersuchen. Öffentliche
+  APIs bevorzugen, versionsabhängige Zugriffe in Editor/SdkCompat.cs kapseln.
+  Falls das Panel erforderlich ist, den Grund nennen und das Öffnen per
+  Nutzeraktion anbieten. Keine Fenster außerhalb des Bildschirms parken.
+- Zuerst einen kleinen durchgängigen Ablauf prüfen. Kaltstart mit geschlossenem
+  Panel, bereits geöffnetes und nachträglich geöffnetes Panel, Domain Reload,
+  Validierungsfehler, abgebrochene Bestätigung und fehlender Builder abdecken.
+  Nach Reload keine doppelten Events oder Uploads auslösen. Im Handoff zwischen
+  statischer Prüfung, Unity-Tests und offenen Annahmen unterscheiden.
