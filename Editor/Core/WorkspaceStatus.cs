@@ -1,0 +1,105 @@
+// ============================================================
+//  VRC Outfit Batch Uploader — the one status that matters now
+//  (Editor/Core: no Unity types, tested outside Unity)
+//
+//  Sharky and the line next to it show a single state. This file
+//  decides which one: a pending decision or a blocking problem
+//  comes before activity, activity before leftovers, and "ready"
+//  only when the SDK's checks are current and clean.
+// ============================================================
+
+namespace ShiroTools
+{
+    internal enum StatusKind
+    {
+        NoAvatar,
+        NoOutfit,
+        CheckRequired,
+        Checking,
+        Ready,
+        ReviewWarnings,
+        ActionRequired,
+        ConfirmationRequired,
+        Building,
+        Uploading,
+        PartialFailure,
+        Complete
+    }
+
+    internal enum SharkyPose { Resting, Curious, LookingClosely, Alert, Tilted, Concerned, Waiting, Swimming, Happy }
+
+    internal enum Tone { Neutral, Action, Success, Warning, Error }
+
+    /// <summary>Everything the status depends on. Facts only; nothing here is a guess.</summary>
+    internal struct StatusFacts
+    {
+        public bool HasAvatar;
+        public bool HasOutfit;
+
+        public bool RunActive;
+        public UploadStage Stage;
+        public int ItemNumber;
+        public int ItemTotal;
+
+        /// <summary>The SDK's rights question is waiting for an answer.</summary>
+        public bool ConfirmationPending;
+
+        /// <summary>The SDK's checks are running right now.</summary>
+        public bool Checking;
+
+        /// <summary>For the selected outfit on the current platform.</summary>
+        public Freshness Freshness;
+        public bool ChecksKnown;
+        public int Blocking;
+        public int Warnings;
+
+        /// <summary>Results of the last run that nobody has dismissed yet.</summary>
+        public bool HasResults;
+        public int Confirmed;
+        public int Unfinished;   // failed, blocked, declined, cancelled or unclear
+    }
+
+    internal struct WorkspaceStatus
+    {
+        public StatusKind Kind;
+        public SharkyPose Pose;
+        public Tone Tone;
+        public int Number;   // item number, or count of problems
+        public int Total;
+
+        public static WorkspaceStatus From(StatusFacts f)
+        {
+            // Someone has to answer or fix something.
+            if (f.ConfirmationPending) return Make(StatusKind.ConfirmationRequired, SharkyPose.Waiting, Tone.Warning);
+            if (!f.RunActive && !f.HasAvatar) return Make(StatusKind.NoAvatar, SharkyPose.Resting, Tone.Neutral);
+
+            bool current = f.Freshness == Freshness.Fresh && f.ChecksKnown;
+            if (!f.RunActive && !f.Checking && current && f.Blocking > 0)
+                return Make(StatusKind.ActionRequired, SharkyPose.Concerned, Tone.Error, f.Blocking);
+
+            // Something is happening.
+            if (f.RunActive)
+            {
+                bool sending = f.Stage == UploadStage.Uploading || f.Stage == UploadStage.Checking;
+                return Make(sending ? StatusKind.Uploading : StatusKind.Building, SharkyPose.Swimming, Tone.Action,
+                    f.ItemNumber, f.ItemTotal);
+            }
+            if (f.Checking) return Make(StatusKind.Checking, SharkyPose.LookingClosely, Tone.Action);
+
+            // Something ended and has not been looked at.
+            if (f.HasResults && f.Unfinished > 0)
+                return Make(StatusKind.PartialFailure, SharkyPose.Concerned, Tone.Error, f.Unfinished, f.Confirmed + f.Unfinished);
+            if (f.HasResults && f.Confirmed > 0)
+                return Make(StatusKind.Complete, SharkyPose.Happy, Tone.Success, f.Confirmed, f.Confirmed);
+
+            // Where the selected outfit stands.
+            if (!f.HasOutfit) return Make(StatusKind.NoOutfit, SharkyPose.Resting, Tone.Neutral);
+            if (!current) return Make(StatusKind.CheckRequired, SharkyPose.Curious, Tone.Warning);
+            if (f.Warnings > 0) return Make(StatusKind.ReviewWarnings, SharkyPose.Tilted, Tone.Warning, f.Warnings);
+            return Make(StatusKind.Ready, SharkyPose.Alert, Tone.Success);
+        }
+
+        private static WorkspaceStatus Make(StatusKind kind, SharkyPose pose, Tone tone, int number = 0, int total = 0) =>
+            new WorkspaceStatus { Kind = kind, Pose = pose, Tone = tone, Number = number, Total = total };
+    }
+}

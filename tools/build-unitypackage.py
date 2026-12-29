@@ -8,7 +8,7 @@ tracked files are modified. Needs Python 3 and git, nothing else.
 
 What goes in: Editor/ (with Sounds/), Wiki/, LICENSE, README.md, CHANGELOG.md.
 What stays out: AGENTS.md, PROJECT_STATE.md, PROMO_KIT.md, project-memory/,
-tools/ and anything project-specific.
+tools/, Tests~/ and anything project-specific.
 
 Layout (mirrors the published v3.3.0 asset):
   ./<guid>/asset        file contents (absent for folders)
@@ -30,7 +30,6 @@ import tarfile
 
 ROOT = "Assets/VRChat-outfit-batch-uploader-3.0.0/VRChat-outfit-batch-uploader-2.0.0"
 BINARY = (".mp3", ".wav", ".ogg", ".png", ".jpg", ".jpeg")
-FOLDERS = ["Editor", "Editor/Sounds", "Wiki"]
 ROOT_FILES = ["LICENSE", "README.md", "CHANGELOG.md"]
 
 
@@ -49,9 +48,9 @@ def main():
     mtime = int(git("log", "-1", "--format=%ct").strip())
 
     files = list(ROOT_FILES)
-    files += sorted(f for f in tracked if re.fullmatch(r"Editor/[^/]+\.cs", f))
-    files += sorted(f for f in tracked if f.startswith("Editor/Sounds/") and not f.endswith(".meta"))
+    files += sorted(f for f in tracked if f.startswith("Editor/") and not f.endswith(".meta"))
     files += sorted(f for f in tracked if re.fullmatch(r"Wiki/[^/]+\.md", f))
+    folders = sorted({"/".join(f.split("/")[:depth]) for f in files for depth in range(1, f.count("/") + 1)})
 
     def read(path):
         with open(os.path.join(repo, path), "rb") as handle:
@@ -61,7 +60,7 @@ def main():
         return data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
 
     entries = {}
-    for path in FOLDERS + files:
+    for path in folders + files:
         if path + ".meta" not in tracked:
             sys.exit(f"No tracked .meta for {path} — Unity would assign a new GUID on import.")
         meta = read(path + ".meta")
@@ -72,7 +71,7 @@ def main():
         if guid in entries:
             sys.exit(f"Duplicate GUID {guid}: {path} and {entries[guid]['path']}")
         asset = None
-        if path not in FOLDERS:
+        if path not in folders:
             asset = read(path)
             if not path.lower().endswith(BINARY):
                 asset = crlf(asset)
