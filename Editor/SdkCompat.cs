@@ -7,7 +7,7 @@
 //    • signing in with the login the SDK has stored;
 //    • the SDK's rights question (asked by the SDK, answered by a
 //      person — never by this tool);
-//    • the results of the SDK's avatar checks;
+//    • the results of the SDK's avatar checks, and its figures;
 //    • which file VRChat serves for an avatar.
 //
 //  Only public SDK types appear as types here. Everything else is
@@ -31,6 +31,8 @@ using VRC.Core;
 using VRC.SDK3A.Editor;
 using VRC.SDKBase;
 using VRC.SDKBase.Editor.Api;   // VRCApi, VRCAvatar
+using VRC.SDKBase.Validation.Performance;
+using VRC.SDKBase.Validation.Performance.Stats;
 
 namespace ShiroTools
 {
@@ -300,14 +302,22 @@ namespace ShiroTools
         // ============================================================
         //  The SDK's avatar checks
         // ============================================================
-        /// <summary>Runs the checks of the SDK's Builder tab for the avatar as it is in the scene right now.
-        /// Tools that change the avatar during the build have not run yet; the SDK checks again then.</summary>
+        /// <summary>Runs the checks of the SDK's Builder tab for the avatar as it is in the scene right now, and
+        /// measures it. Tools that change the avatar during the build have not run yet; the SDK checks again then.</summary>
         public static CheckReport RunAvatarChecks(GameObject avatar)
         {
             if (avatar == null || !avatar.TryGetComponent<VRC_AvatarDescriptor>(out var descriptor))
                 return NotChecked("The avatar has no VRC Avatar Descriptor on its root object.");
             if (BuildPipeline.isBuildingPlayer) return NotChecked("Unity is building right now.");
 
+            var report = Validate(descriptor);
+            try { report.Performance = Measure(avatar); }
+            catch (Exception ex) { report.NotMeasuredBecause = "The VRChat SDK's measurement stopped with an error: " + ex.Message; }
+            return report;
+        }
+
+        private static CheckReport Validate(VRC_AvatarDescriptor descriptor)
+        {
             using (HoldPanel())
             {
                 if (!TryGetBuilder(out var builder)) return NotChecked("The VRChat SDK's builder is not available.");
@@ -348,7 +358,7 @@ namespace ShiroTools
                 : ReadChecks(VRCSdkControlPanel.window);
 
         private static CheckReport NotChecked(string because) =>
-            new CheckReport { Known = false, UnknownBecause = because, CheckedAt = DateTime.Now };
+            new CheckReport { Known = false, UnknownBecause = because, NotMeasuredBecause = because, CheckedAt = DateTime.Now };
 
         private static void AskPanelToCheckAgain(object builder)
         {
@@ -368,7 +378,7 @@ namespace ShiroTools
             AddResults(report, errors.GetValue(panel), CheckSeverity.Blocking);
             AddResults(report, warnings.GetValue(panel), CheckSeverity.Warning);
             // The SDK shows its performance ranking and hints next to the warnings; neither needs a decision.
-            AddResults(report, FindField(panel.GetType(), "GUIStats")?.GetValue(panel), CheckSeverity.Info, "performance");
+            AddResults(report, FindField(panel.GetType(), "GUIStats")?.GetValue(panel), CheckSeverity.Info, CheckResult.PERFORMANCE);
             AddResults(report, FindField(panel.GetType(), "GUIInfos")?.GetValue(panel), CheckSeverity.Info);
             return report;
         }
@@ -394,6 +404,61 @@ namespace ShiroTools
                     });
                 }
             }
+        }
+
+        // ---- Performance ----
+
+        /// <summary>The SDK's figures and ranks for what would be uploaded right now. As in the build, everything
+        /// below an object tagged EditorOnly is left out.</summary>
+        private static PerformanceReport Measure(GameObject avatar)
+        {
+            var target = EditorUserBuildSettings.activeBuildTarget;
+            bool mobile = target == BuildTarget.Android || target == BuildTarget.iOS;
+            var stats = new AvatarPerformanceStats(mobile);
+            AvatarPerformance.CalculatePerformanceStats(avatar.name, avatar, stats, mobile);
+
+            var levels = new[] { PerformanceRating.Excellent, PerformanceRating.Good, PerformanceRating.Medium, PerformanceRating.Poor }
+                .Select(rating => AvatarPerformanceStats.GetStatLevelForRating(rating, mobile)).ToArray();
+            PerformanceRank RankOf(AvatarPerformanceCategory category) =>
+                Enum.TryParse(stats.GetPerformanceRatingForCategory(category).ToString(), out PerformanceRank rank) ? rank : PerformanceRank.Unknown;
+
+            var report = new PerformanceReport { Rank = RankOf(AvatarPerformanceCategory.Overall) };
+            var withFigure = new HashSet<AvatarPerformanceCategory>
+            {
+                AvatarPerformanceCategory.None, AvatarPerformanceCategory.Overall, AvatarPerformanceCategory.AvatarPerformanceCategoryCount
+            };
+            void Add(MetricKind kind, AvatarPerformanceCategory category, double? value, Func<AvatarPerformanceStatsLevel, double> limit)
+            {
+                withFigure.Add(category);
+                if (value != null)
+                    report.Metrics.Add(new Metric { Kind = kind, Value = value.Value, Rank = RankOf(category), Limits = levels.Select(limit).ToArray() });
+            }
+
+            Add(MetricKind.Triangles,          AvatarPerformanceCategory.PolyCount,                   stats.polyCount,                    l => l.polyCount);
+            Add(MetricKind.TextureMemory,      AvatarPerformanceCategory.TextureMegabytes,            stats.textureMegabytes,             l => l.textureMegabytes);
+            Add(MetricKind.MaterialSlots,      AvatarPerformanceCategory.MaterialCount,               stats.materialCount,                l => l.materialCount);
+            Add(MetricKind.SkinnedMeshes,      AvatarPerformanceCategory.SkinnedMeshCount,            stats.skinnedMeshCount,             l => l.skinnedMeshCount);
+            Add(MetricKind.Meshes,             AvatarPerformanceCategory.MeshCount,                   stats.meshCount,                    l => l.meshCount);
+            Add(MetricKind.Bones,              AvatarPerformanceCategory.BoneCount,                   stats.boneCount,                    l => l.boneCount);
+            Add(MetricKind.PhysBones,          AvatarPerformanceCategory.PhysBoneComponentCount,      stats.physBone?.componentCount,      l => l.physBone.componentCount);
+            Add(MetricKind.PhysBoneTransforms, AvatarPerformanceCategory.PhysBoneTransformCount,      stats.physBone?.transformCount,      l => l.physBone.transformCount);
+            Add(MetricKind.PhysBoneColliders,  AvatarPerformanceCategory.PhysBoneColliderCount,       stats.physBone?.colliderCount,       l => l.physBone.colliderCount);
+            Add(MetricKind.PhysBoneChecks,     AvatarPerformanceCategory.PhysBoneCollisionCheckCount, stats.physBone?.collisionCheckCount, l => l.physBone.collisionCheckCount);
+            Add(MetricKind.Contacts,           AvatarPerformanceCategory.ContactCount,                stats.contactCount,                 l => l.contactCount);
+            Add(MetricKind.Constraints,        AvatarPerformanceCategory.ConstraintsCount,            stats.constraintsCount,             l => l.constraintsCount);
+            Add(MetricKind.Animators,          AvatarPerformanceCategory.AnimatorCount,               stats.animatorCount,                l => l.animatorCount);
+            Add(MetricKind.Lights,             AvatarPerformanceCategory.LightCount,                  stats.lightCount,                   l => l.lightCount);
+            Add(MetricKind.ParticleSystems,    AvatarPerformanceCategory.ParticleSystemCount,         stats.particleSystemCount,          l => l.particleSystemCount);
+            Add(MetricKind.AudioSources,       AvatarPerformanceCategory.AudioSourceCount,            stats.audioSourceCount,             l => l.audioSourceCount);
+
+            // The overall rank is the worst of all categories. Whatever else costs a rank is named as well.
+            foreach (AvatarPerformanceCategory category in Enum.GetValues(typeof(AvatarPerformanceCategory)))
+                if (!withFigure.Contains(category) && RankOf(category) > PerformanceRank.Excellent)
+                    report.Metrics.Add(new Metric
+                    {
+                        Kind = MetricKind.Other, Rank = RankOf(category), SdkName = AvatarPerformanceStats.GetPerformanceCategoryDisplayName(category)
+                    });
+            return report;
         }
 
         // ============================================================

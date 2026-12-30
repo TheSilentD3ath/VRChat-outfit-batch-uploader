@@ -168,6 +168,8 @@ namespace ShiroTools
                                        "Vom VRChat SDK in der geöffneten Szene gemessen. Werkzeuge, die beim Bauen laufen, etwa VRCFury oder Modular Avatar, können diese Werte noch ändern.");
         public string NotMeasured => L("Not measured yet", "Noch nicht gemessen");
         public string NotMeasuredText => L("A check also measures performance.", "Eine Prüfung misst auch die Leistung.");
+        public string CouldNotMeasure => L("Could not be measured", "Konnte nicht gemessen werden");
+        public string NotUsed(string what) => L($"Not used: {what}", $"Nicht verwendet: {what}");
         public string OverallRank => L("Overall rank", "Gesamtrang");
         public string HeldBackBy(string what) => L($"Held back by: {what}", $"Ausschlaggebend: {what}");
         public string Rank(PerformanceRank rank)
@@ -184,7 +186,9 @@ namespace ShiroTools
         }
         public string NextRank(Metric m) => L($"{Rank(m.BetterRank)}: {Figure(m.Kind, m.BetterLimit)} or less",
                                               $"{Rank(m.BetterRank)}: höchstens {Figure(m.Kind, m.BetterLimit)}");
+        public string Figure(Metric m) => m.Kind == MetricKind.Other ? "" : Figure(m.Kind, m.Value);
         public string Figure(MetricKind kind, double value) => Number(value) + (kind == MetricKind.TextureMemory ? " MB" : "");
+        public string Name(Metric m) => m.Kind == MetricKind.Other ? m.SdkName : Name(m.Kind);
         public string Name(MetricKind kind)
         {
             switch (kind)

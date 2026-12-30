@@ -56,9 +56,9 @@ namespace ShiroTools
         {
             var button = new Button(action);
             button.RemoveFromClassList(Button.ussClassName);
-            if (before != null) button.Add(new Icon(before.Value));
+            if (before != null) button.Add(new Icon(before.Value, text != null ? "btn__before" : ""));
             if (text != null)   button.Add(Text(text, "btn__text"));
-            if (after != null)  button.Add(new Icon(after.Value));
+            if (after != null)  button.Add(new Icon(after.Value, "btn__after"));
             return button.Class(classes);
         }
 

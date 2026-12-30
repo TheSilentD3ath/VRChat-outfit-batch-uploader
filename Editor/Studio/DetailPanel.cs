@@ -244,6 +244,8 @@ namespace ShiroTools
 
             if (S.Checking == o.Name)
                 box.Add(Kit.Block(Tone.Action, Glyph.Search, T.Running, ""));
+            else if (report == null && o.Freshness == Freshness.Fresh)
+                box.Add(Kit.Block(Tone.Warning, Glyph.Unclear, T.CouldNotMeasure, o.Sdk.NotMeasuredBecause, CheckButton(o, T.Recheck, "btn")));
             else if (report == null)
                 box.Add(Kit.Block(Tone.Neutral, Glyph.Unchecked, T.NotMeasured, T.NotMeasuredText + " " + T.CheckExplained(platform), CheckButton(o, T.Check, "btn")));
             else if (o.Freshness != Freshness.Fresh)
@@ -251,7 +253,7 @@ namespace ShiroTools
 
             if (report != null)
             {
-                string held = string.Join(", ", report.HeldBackBy.Select(m => T.Name(m.Kind)));
+                string held = string.Join(", ", report.HeldBackBy.Select(T.Name));
                 box.Add(Kit.Box("rank",
                     Kit.Box("rank__line", Kit.Text(T.OverallRank, "rank__label"), Rank(report.Rank).Class("rank__value")),
                     held.Length > 0 ? Kit.Text(T.HeldBackBy(held), "rank__why") : null));
@@ -260,12 +262,13 @@ namespace ShiroTools
                     if (report.Find(kind) is Metric m) box.Add(Large(m));
 
                 box.Add(Kit.Divider());
-                foreach (var m in report.Metrics.Where(m => m.Kind != MetricKind.Triangles && m.Kind != MetricKind.TextureMemory)
-                                                .OrderByDescending(m => m.Rank).ThenBy(m => m.Kind))
+                var others = report.Metrics.Where(m => m.Kind != MetricKind.Triangles && m.Kind != MetricKind.TextureMemory).ToLookup(m => m.Value > 0 || m.Kind == MetricKind.Other);
+                foreach (var m in others[true].OrderByDescending(m => m.Rank).ThenBy(m => m.Kind))
                     box.Add(Kit.Box("figure",
-                        Kit.Text(T.Name(m.Kind), "figure__name"),
-                        Kit.Text(T.Figure(m.Kind, m.Value), "figure__value"),
+                        Kit.Text(T.Name(m), "figure__name"),
+                        Kit.Text(T.Figure(m), "figure__value"),
                         Rank(m.Rank).Class("figure__rank").Tip(m.BetterRank != PerformanceRank.Unknown ? T.NextRank(m) : "")));
+                if (others[false].Any()) box.Add(Kit.Text(T.NotUsed(string.Join(", ", others[false].Select(T.Name))), "small"));
                 box.Add(Kit.Text(T.MeasuredHow, "small"));
             }
 
@@ -283,7 +286,7 @@ namespace ShiroTools
         }
 
         private VisualElement Large(Metric m) => Kit.Box("metric",
-            Kit.Box("metric__line", Kit.Text(T.Name(m.Kind), "metric__name"), Kit.Text(T.Figure(m.Kind, m.Value), "metric__value")),
+            Kit.Box("metric__line", Kit.Text(T.Name(m), "metric__name"), Kit.Text(T.Figure(m), "metric__value")),
             new Bar(Kit.ToneClass(ToneOf(m.Rank))).Set(m.Fill),
             Kit.Box("metric__line", Rank(m.Rank), m.BetterRank != PerformanceRank.Unknown ? Kit.Text(T.NextRank(m), "metric__next") : null));
 
@@ -308,7 +311,7 @@ namespace ShiroTools
             box.Add(Kit.Text(T.BlueprintId, "section__title"));
             box.Add(new DraftField("id|" + name, o.BlueprintId, T.BlueprintIdHint, _view.Ui, id => { Do.SetBlueprintId(name, id); return null; }, true).Enabled(free));
             if (o.IsNew)
-                box.With(Kit.Text(T.BlueprintIdNew, "para"),
+                box.With(Kit.Text(T.BlueprintIdNew, "para field__note"),
                     Kit.Box("row", Kit.Press(T.SetUpClassic, "btn", () => Do.OpenClassicView(name)).Named("setup").Enabled(free)));
 
             // Platforms

@@ -8,7 +8,7 @@
 //
 //  Editor/Core has no Unity and no VRChat types on purpose. These
 //  rules decide what counts as uploaded, so they are tested
-//  outside Unity: tests/, run with tools/run-tests.py.
+//  outside Unity: Tests~/, run with tools/run-tests.py.
 // ============================================================
 
 using System;
@@ -44,7 +44,7 @@ namespace ShiroTools
     }
 
     /// <summary>Why an upload did not end with <see cref="UploadOutcome.Confirmed"/>, where the tool
-    /// knows it. The wording lives in StudioText; <see cref="UploadItem.detail"/> keeps the SDK's text.</summary>
+    /// knows it. The wording lives in Texts; <see cref="UploadItem.detail"/> keeps the SDK's text.</summary>
     internal enum UploadReason
     {
         None,

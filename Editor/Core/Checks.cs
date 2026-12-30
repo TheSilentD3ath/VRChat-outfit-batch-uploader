@@ -59,6 +59,7 @@ namespace ShiroTools
 
         /// <summary>Measured in the same go. Null when the SDK gave no figures.</summary>
         public PerformanceReport Performance;
+        public string NotMeasuredBecause = "";
 
         internal int EditCount;
 

@@ -32,12 +32,14 @@ namespace ShiroTools
         Animators,
         Lights,
         ParticleSystems,
-        AudioSources
+        AudioSources,
+        Other            // rated by the SDK, but without a figure here: cloth, bounds and whatever later SDKs add
     }
 
     internal sealed class Metric
     {
         public MetricKind Kind;
+        public string SdkName = "";   // only for MetricKind.Other
         public double Value;
         public PerformanceRank Rank;
 

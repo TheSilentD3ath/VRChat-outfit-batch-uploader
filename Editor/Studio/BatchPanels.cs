@@ -219,7 +219,7 @@ namespace ShiroTools
             scroll.Add(_content);
             this.Class("review").With(
                 Kit.Box("title__row",
-                    Kit.IconPress(Glyph.Left, T.Back(T.PageOutfits), "btn btn--icon", () => view.SetReviewing(false)).Named("review-back"),
+                    Kit.IconPress(Glyph.Left, T.Back(T.PageOutfits), "btn btn--icon title__back", () => view.SetReviewing(false)).Named("review-back"),
                     Kit.Text(T.ReviewBatch, "title")),
                 scroll);
         }
