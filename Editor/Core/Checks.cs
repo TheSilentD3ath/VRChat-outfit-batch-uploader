@@ -22,6 +22,9 @@ namespace ShiroTools
 
     internal sealed class CheckResult
     {
+        /// <summary>Title of the SDK's texts about performance ranks. The figures say the same in numbers.</summary>
+        public const string PERFORMANCE = "performance";
+
         public CheckSource Source;
         public CheckSeverity Severity;
         public string Title = "";        // short name of the check; empty for the SDK, which only has a text
@@ -53,6 +56,9 @@ namespace ShiroTools
         public string UnknownBecause = "";
 
         public List<CheckResult> Results = new List<CheckResult>();
+
+        /// <summary>Measured in the same go. Null when the SDK gave no figures.</summary>
+        public PerformanceReport Performance;
 
         internal int EditCount;
 

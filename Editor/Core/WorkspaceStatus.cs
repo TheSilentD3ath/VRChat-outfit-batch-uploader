@@ -47,11 +47,15 @@ namespace ShiroTools
         /// <summary>The SDK's checks are running right now.</summary>
         public bool Checking;
 
-        /// <summary>For the selected outfit on the current platform.</summary>
+        /// <summary>The SDK's checks for the selected outfit on the current platform.</summary>
         public Freshness Freshness;
         public bool ChecksKnown;
         public int Blocking;
         public int Warnings;
+
+        /// <summary>This tool's own checks. They cost nothing, so they are always current.</summary>
+        public int OwnBlocking;
+        public int OwnWarnings;
 
         /// <summary>Results of the last run that nobody has dismissed yet.</summary>
         public bool HasResults;
@@ -73,9 +77,12 @@ namespace ShiroTools
             if (f.ConfirmationPending) return Make(StatusKind.ConfirmationRequired, SharkyPose.Waiting, Tone.Warning);
             if (!f.RunActive && !f.HasAvatar) return Make(StatusKind.NoAvatar, SharkyPose.Resting, Tone.Neutral);
 
+            // A report that is out of date says nothing about now, neither good nor bad.
             bool current = f.Freshness == Freshness.Fresh && f.ChecksKnown;
-            if (!f.RunActive && !f.Checking && current && f.Blocking > 0)
-                return Make(StatusKind.ActionRequired, SharkyPose.Concerned, Tone.Error, f.Blocking);
+            int blocking = f.OwnBlocking + (current ? f.Blocking : 0);
+            int warnings = f.OwnWarnings + (current ? f.Warnings : 0);
+            if (!f.RunActive && !f.Checking && blocking > 0)
+                return Make(StatusKind.ActionRequired, SharkyPose.Concerned, Tone.Error, blocking);
 
             // Something is happening.
             if (f.RunActive)
@@ -94,10 +101,18 @@ namespace ShiroTools
 
             // Where the selected outfit stands.
             if (!f.HasOutfit) return Make(StatusKind.NoOutfit, SharkyPose.Resting, Tone.Neutral);
-            if (!current) return Make(StatusKind.CheckRequired, SharkyPose.Curious, Tone.Warning);
-            if (f.Warnings > 0) return Make(StatusKind.ReviewWarnings, SharkyPose.Tilted, Tone.Warning, f.Warnings);
+            if (!current) return Make(StatusKind.CheckRequired, SharkyPose.Curious, Tone.Neutral);
+            if (warnings > 0) return Make(StatusKind.ReviewWarnings, SharkyPose.Tilted, Tone.Warning, warnings);
             return Make(StatusKind.Ready, SharkyPose.Alert, Tone.Success);
         }
+
+        /// <summary>The same rules for one outfit in the list: only where it stands, not what else is going on.</summary>
+        public static WorkspaceStatus OfOutfit(Freshness freshness, bool known, int blocking, int warnings,
+            int ownBlocking, int ownWarnings) => From(new StatusFacts
+            {
+                HasAvatar = true, HasOutfit = true, Freshness = freshness, ChecksKnown = known,
+                Blocking = blocking, Warnings = warnings, OwnBlocking = ownBlocking, OwnWarnings = ownWarnings
+            });
 
         private static WorkspaceStatus Make(StatusKind kind, SharkyPose pose, Tone tone, int number = 0, int total = 0) =>
             new WorkspaceStatus { Kind = kind, Pose = pose, Tone = tone, Number = number, Total = total };

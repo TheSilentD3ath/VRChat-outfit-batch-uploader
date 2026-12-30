@@ -120,7 +120,7 @@ namespace ShiroTools
 
             // Blueprint ID
             if (string.IsNullOrWhiteSpace(o.BlueprintId))
-                Add(CheckSeverity.Warning, t.CheckBlueprintId, t.IdMissing);
+                Add(CheckSeverity.Info, t.CheckBlueprintId, t.IdMissing);
             else if (!IsValidBlueprintId(o.BlueprintId))
                 Add(CheckSeverity.Blocking, t.CheckBlueprintId, t.IdInvalid(Truncate(o.BlueprintId, 40)));
             else
@@ -202,7 +202,8 @@ namespace ShiroTools
             {
                 if (r.Severity == CheckSeverity.Blocking) problems++;
                 if (r.Severity == CheckSeverity.Warning) warnings++;
-                string mark = r.Severity == CheckSeverity.Blocking ? "✖" : r.Severity == CheckSeverity.Warning ? "⚠" : "✓";
+                string mark = r.Severity == CheckSeverity.Blocking ? "✖" : r.Severity == CheckSeverity.Warning ? "⚠"
+                            : r.Severity == CheckSeverity.Info ? "•" : "✓";
                 sb.AppendLine($"  {mark} {r.Title}: {r.Text}");
             }
 
