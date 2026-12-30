@@ -1,0 +1,354 @@
+// ============================================================
+//  VRC Outfit Batch Uploader — the outfits, as gallery or list
+//
+//  Gallery: one picture per outfit, its variants belong to it.
+//  List: every outfit and variant on a line of its own. Both are
+//  the same tiles, arranged by the style sheet.
+//
+//  Three things look different on purpose: the frame is what is
+//  selected, the tick is what will be uploaded, the bar at the
+//  bottom is what is being uploaded now.
+// ============================================================
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using UnityEngine;
+using UnityEngine.UIElements;
+
+namespace ShiroTools
+{
+    internal sealed class OutfitList : VisualElement
+    {
+        private const float GAP = 12, NARROWEST = 168, SCROLLBAR = 14;
+
+        private readonly StudioView _view;
+        private readonly Label _title = Kit.Text("", "title");
+        private readonly Label _count = Kit.Text("", "title__count");
+        private readonly Button _layout, _add, _clear;
+        private readonly Icon _layoutIcon = new Icon(Glyph.List);
+        private readonly TextField _search = new TextField { selectAllOnMouseUp = false };
+        private readonly VisualElement _searchRow;
+        private readonly Label _hint;
+        private readonly Live _help = new Live("help");
+        private readonly Live _empty = new Live("empty");
+        private readonly ScrollView _scroll = new ScrollView(ScrollViewMode.Vertical) { mouseWheelScrollSize = 48 };
+        private readonly VisualElement _grid = Kit.Box("grid");
+        private readonly List<OutfitTile> _tiles = new List<OutfitTile>();
+        private int _columns = 1;
+        private bool _restored;
+
+        private Texts T => _view.T;
+        private StudioUi Ui => _view.Ui;
+
+        public OutfitList(StudioView view)
+        {
+            _view = view;
+            this.Class("list");
+
+            _layout = Kit.Press(null, "btn btn--quiet btn--icon", ToggleLayout).Named("layout").With(_layoutIcon);
+            _add = Kit.Press(T.AddOutfit, "btn btn--primary", ToggleHelp, Glyph.Plus).Named("add");
+
+            _search.name = "search";
+            _search.SetValueWithoutNotify(Ui.search);
+            _search.RegisterValueChangedCallback(e => { Ui.search = e.newValue; _view.Render(); });
+            _search.RegisterCallback<KeyDownEvent>(OnSearchKey, TrickleDown.TrickleDown);
+            _hint = Kit.Text(T.SearchHint, "field__hint");
+            _hint.pickingMode = PickingMode.Ignore;
+            _clear = Kit.IconPress(Glyph.Close, T.ClearSearch, "btn btn--quiet btn--icon", ClearSearch).Named("search-clear");
+            _searchRow = Kit.Box("search", new Icon(Glyph.Search), Kit.Box("field__row", _search, _hint), _clear);
+
+            _scroll.Add(_grid);
+            _scroll.contentViewport.RegisterCallback<GeometryChangedEvent>(e => Arrange());
+            _scroll.verticalScroller.valueChanged += v => Ui.listScroll = _scroll.scrollOffset;
+            _grid.RegisterCallback<KeyDownEvent>(OnKey);
+
+            this.With(Kit.Box("title__row", _title, _count, Kit.Spacer(), _layout, _add), _help, _searchRow, _empty, _scroll);
+        }
+
+        // ---- Showing ----------------------------------------------------------------------------
+
+        public void Render()
+        {
+            var state = _view.State;
+            var all = _view.Listed;
+            var found = OutfitSearch.Filter(all, Ui.search, o => o.Name, o => o.BaseName);
+            var groups = found.Select(o => o.Group).Distinct().ToList();
+            int outfits = all.Select(o => o.Group).Distinct().Count();
+
+            _title.text = Ui.page == StudioPage.New ? T.PageNew : T.PageOutfits;
+            _count.text = all.Count == 0 ? "" : groups.Count < outfits ? $"{groups.Count} / {outfits}" : outfits.ToString();
+            _layoutIcon.Glyph = Ui.asList ? Glyph.Grid : Glyph.List;
+            _layout.tooltip = Ui.asList ? T.AsGallery : T.AsList;
+            _layout.Show(all.Count > 0);
+            _add.Show(state.HasFolder && state.Outfits.Count > 0);
+            _searchRow.Show(all.Count > 0);
+            _hint.Show(Ui.search.Length == 0);
+            _clear.Show(Ui.search.Length > 0);
+
+            var empty = Empty(state, all, found);
+            _help.Show(Ui.adding && empty == null ? Help(state) : null);
+            _empty.Show(empty);
+            _empty.Show(empty != null);
+            _scroll.Show(empty == null);
+
+            var keys = Ui.asList ? found.Select(o => o.Name).ToList() : groups;
+            if (!keys.SequenceEqual(_tiles.Select(t => t.Key)))
+            {
+                var old = _tiles.ToDictionary(t => t.Key);
+                _tiles.Clear();
+                _grid.Clear();
+                foreach (string key in keys)
+                {
+                    var tile = old.TryGetValue(key, out var known) ? known : new OutfitTile(_view, key);
+                    _tiles.Add(tile);
+                    _grid.Add(tile);
+                }
+            }
+
+            EnableInClassList("list--rows", Ui.asList);
+            foreach (var tile in _tiles)
+                tile.Render(Ui.asList ? all.Where(o => o.Name == tile.Key).ToList() : all.Where(o => o.Group == tile.Key).ToList(), Ui.asList);
+            // The whole gallery is one stop for the Tab key, the arrow keys move inside it.
+            if (_tiles.Count > 0 && !_tiles.Any(t => t.IsSelected)) _tiles[0].tabIndex = 0;
+            Arrange();
+        }
+
+        public void ShowProgress()
+        {
+            foreach (var tile in _tiles) tile.ShowProgress();
+        }
+
+        private void Arrange()
+        {
+            float width = _scroll.contentViewport.layout.width - SCROLLBAR;
+            if (float.IsNaN(width) || width <= 0) return;
+
+            _columns = Ui.asList ? 1 : Mathf.Max(1, Mathf.FloorToInt((width + GAP) / (NARROWEST + GAP)));
+            float tile = Mathf.Floor((width - GAP * (_columns - 1)) / _columns);
+            for (int i = 0; i < _tiles.Count; i++) _tiles[i].Fit(tile, (i + 1) % _columns == 0 ? 0 : GAP);
+
+            if (_restored) return;
+            _restored = true;   // after a script reload: back to where it was scrolled to
+            var offset = Ui.listScroll;
+            schedule.Execute(() => _scroll.scrollOffset = offset);
+        }
+
+        // ---- Nothing to show: what is missing, and the next step -------------------------------
+
+        private VisualElement Empty(StudioState state, List<StudioOutfit> all, List<StudioOutfit> found)
+        {
+            if (!state.HasAvatar && state.Avatars.Count == 0)
+                return Welcome(SharkyPose.Resting, T.NoAvatarTitle, T.NoAvatarText,
+                    Kit.Press(T.MenuRescan, "btn btn--primary", _view.Do.Rescan).Named("empty-1"));
+            if (!state.HasAvatar)
+                return Welcome(SharkyPose.Curious, T.PickAvatarTitle, T.PickAvatarText,
+                    state.Avatars.Select((a, i) => (VisualElement)Kit.Press(a.name, "btn", () => _view.Do.SelectAvatar(a.id)).Named("empty-" + i)).ToArray());
+            if (!state.HasFolder)
+                return Welcome(SharkyPose.Curious, T.NoFolderTitle(state.FolderName), T.NoFolderText,
+                    Kit.Press(T.CreateFolder(state.FolderName), "btn btn--primary", _view.Do.CreateFolder, Glyph.Plus).Named("empty-1"));
+            if (state.Outfits.Count == 0)
+                return Welcome(SharkyPose.Curious, T.NoOutfitsTitle, T.HowToAdd(state.FolderName),
+                    Kit.Press(T.ShowFolder(state.FolderName), "btn btn--primary", _view.Do.ShowFolder, Glyph.Locate).Named("empty-1"));
+            if (all.Count == 0)
+                return Welcome(SharkyPose.Alert, T.AllSetUpTitle, T.AllSetUpText + "\n" + T.HowToAdd(state.FolderName),
+                    Kit.Press(T.ShowFolder(state.FolderName), "btn", _view.Do.ShowFolder, Glyph.Locate).Named("empty-1"));
+            if (found.Count == 0)
+                return Welcome(SharkyPose.LookingClosely, T.NothingFound(Ui.search.Trim()), "",
+                    Kit.Press(T.ClearSearch, "btn", ClearSearch).Named("empty-1"));
+            return null;
+        }
+
+        private static VisualElement Welcome(SharkyPose pose, string title, string text, params VisualElement[] actions) =>
+            Kit.Box("welcome",
+                new Sharky { Pose = pose }.Class("sharky--large"),
+                Kit.Text(title, "welcome__title"),
+                text.Length > 0 ? Kit.Text(text, "welcome__text") : null,
+                Kit.Box("welcome__actions", actions));
+
+        private VisualElement Help(StudioState state) =>
+            Kit.Block(Tone.Action, Glyph.Info, T.AddOutfit, T.HowToAdd(state.FolderName),
+                Kit.Press(T.ShowFolder(state.FolderName), "btn", _view.Do.ShowFolder, Glyph.Locate).Named("help-show"),
+                Kit.Press(T.Close, "btn btn--quiet", ToggleHelp).Named("help-close"));
+
+        private void ToggleHelp()
+        {
+            Ui.adding = !Ui.adding;
+            _view.Render();
+        }
+
+        private void ToggleLayout()
+        {
+            Ui.asList = !Ui.asList;
+            _view.Render();
+            schedule.Execute(ScrollToSelected);
+        }
+
+        // ---- Search and keys --------------------------------------------------------------------
+
+        public void ClearSearch()
+        {
+            _search.value = "";   // also reports the change
+            _search.Focus();
+        }
+
+        private void OnSearchKey(KeyDownEvent e)
+        {
+            if (e.keyCode == KeyCode.Escape && Ui.search.Length > 0) ClearSearch();
+            else if (e.keyCode == KeyCode.DownArrow && _tiles.Count > 0) FocusSelected();
+            else return;
+            e.StopPropagation();
+        }
+
+        public void FocusSelected()
+        {
+            var tile = _tiles.FirstOrDefault(t => t.IsSelected) ?? _tiles.FirstOrDefault();
+            tile?.Focus();
+            ScrollToSelected();
+        }
+
+        private void ScrollToSelected()
+        {
+            var tile = _tiles.FirstOrDefault(t => t.IsSelected);
+            if (tile != null) _scroll.ScrollTo(tile);
+        }
+
+        private void OnKey(KeyDownEvent e)
+        {
+            int at = _tiles.FindIndex(t => t == e.target);
+            if (at < 0) return;
+            int to;
+            switch (e.keyCode)
+            {
+                case KeyCode.LeftArrow:  to = Ui.asList ? -1 : at - 1; break;
+                case KeyCode.RightArrow: to = Ui.asList ? -1 : at + 1; break;
+                case KeyCode.UpArrow:    to = at - _columns; break;
+                case KeyCode.DownArrow:  to = at + _columns; break;
+                case KeyCode.Home:       to = 0; break;
+                case KeyCode.End:        to = _tiles.Count - 1; break;
+                case KeyCode.Space:      _tiles[at].ToggleQueued(); e.StopPropagation(); return;
+                case KeyCode.Return:
+                case KeyCode.KeypadEnter:
+                    _tiles[at].Select(true);
+                    _view.FocusDetail();
+                    e.StopPropagation();
+                    return;
+                default: return;
+            }
+            e.StopPropagation();
+            if (to < 0 || to >= _tiles.Count) return;
+            _tiles[to].Select(false);
+            FocusSelected();
+        }
+    }
+
+    internal sealed class OutfitTile : VisualElement
+    {
+        private const int TINTS = 6;
+
+        private readonly StudioView _view;
+        private readonly VisualElement _art = Kit.Box("tile__art", new Icon(Glyph.Hanger, "tile__hanger"));
+        private readonly Label _name = Kit.Text("", "tile__name");
+        private readonly StatusTag _status = new StatusTag("tile__status");
+        private readonly Label _variants = Kit.Text("", "tile__variants");
+        private readonly VisualElement _new, _inScene;
+        private readonly Tick _tick;
+        private readonly Bar _bar = new Bar("tile__bar");
+        private List<StudioOutfit> _members = new List<StudioOutfit>();
+        private bool _row;
+
+        /// <summary>The outfit, or in the list the single entry, this tile stands for.</summary>
+        public readonly string Key;
+        public bool IsSelected { get; private set; }
+
+        public OutfitTile(StudioView view, string key)
+        {
+            _view = view;
+            Key = key;
+            this.Class("tile");
+            focusable = true;
+            _art.Class("tint tint--" + Tint(key));
+
+            _new = Kit.Text(view.T.New, "pill").Tip(view.T.NewAvatar);
+            _inScene = new Icon(Glyph.Locate, "tile__scene").Tip(view.T.InScene);
+            _inScene.pickingMode = PickingMode.Position;   // for its tooltip
+            _tick = new Tick(null, ToggleQueued) { focusable = false };   // the Space key does it from the tile
+            _tick.RegisterCallback<ClickEvent>(e => e.StopPropagation());
+
+            this.With(_art, Kit.Box("tile__text", _name, Kit.Box("tile__line", _status, _variants)),
+                Kit.Box("tile__marks", _inScene, _new), _tick, _bar);
+            RegisterCallback<ClickEvent>(e => Select(true));
+        }
+
+        // Always the same colour for the same outfit. string.GetHashCode may differ between sessions.
+        private static int Tint(string name)
+        {
+            uint hash = 2166136261;
+            foreach (char c in name) hash = (hash ^ c) * 16777619;
+            return (int)(hash % TINTS);
+        }
+
+        public void Select(bool open)
+        {
+            var now = _members.FirstOrDefault(o => o.Name == _view.Ui.selected) ?? _members.First();
+            _view.Select(now.Name, open);
+        }
+
+        public void ToggleQueued()
+        {
+            if (_view.State.Busy) return;
+            _view.Do.SetQueued(_members.Select(o => o.Name).ToList(), !_members.All(o => o.Queued));
+        }
+
+        public void Render(List<StudioOutfit> members, bool row)
+        {
+            var t = _view.T;
+            var state = _view.State;
+            _members = members;
+            _row = row;
+            var first = members[0];
+            int variants = members.Count(o => o.IsVariant);
+
+            IsSelected = members.Any(o => o.Name == _view.Ui.selected);
+            tabIndex = IsSelected ? 0 : -1;
+            EnableInClassList("tile--row", row);
+            EnableInClassList("tile--card", !row);
+            EnableInClassList("tile--variant", row && first.IsVariant);
+            EnableInClassList("is-selected", IsSelected);
+
+            _name.text = row ? first.ShortName : Key;
+            _variants.text = row || variants == 0 ? "" : t.Variants(variants);
+            _status.Set(members.Select(o => Kit.Standing(o, state)).OrderByDescending(s => Urgency(s.tone)).First());
+            _new.Show(members.Any(o => o.IsNew));
+            _inScene.Show(members.Any(o => o.ActiveInScene));
+
+            _tick.Set(members.All(o => o.Queued), members.Any(o => o.Queued));
+            _tick.tooltip = members.All(o => o.Queued) ? t.Unqueue : t.Queue(members.Count);
+            _tick.SetEnabled(!state.Busy);
+
+            var picture = _view.Do.Preview(first.Name);
+            _art.style.backgroundImage = picture != null ? new StyleBackground(picture) : new StyleBackground(StyleKeyword.None);
+            _art.EnableInClassList("has-picture", picture != null);
+            ShowProgress();
+        }
+
+        public void ShowProgress()
+        {
+            var now = _view.State.RunActive ? _view.State.Run.InProgress : null;
+            bool here = now != null && _members.Any(o => o.Upload == now);
+            _bar.Show(here);
+            if (here) _bar.Set(_view.State.Progress);
+        }
+
+        /// <summary>The most urgent of an outfit's variants speaks for all of them.</summary>
+        private static int Urgency(Tone tone) =>
+            tone == Tone.Action ? 5 : tone == Tone.Error ? 4 : tone == Tone.Warning ? 3 : tone == Tone.Neutral ? 2 : 1;
+
+        public void Fit(float width, float gap)
+        {
+            style.width = width;
+            style.marginRight = gap;
+            _art.style.height = _row ? StyleKeyword.Null : new StyleLength(Mathf.Round((width - 16) * (_view.ClassListContains("short") ? 0.5f : 0.72f)));
+        }
+    }
+}
