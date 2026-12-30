@@ -77,6 +77,7 @@ namespace ShiroTools
             _back.SetText(T.Back(_view.Ui.reviewing ? T.ReviewBatch : _view.Ui.page == StudioPage.New ? T.PageNew : T.PageOutfits));
             _title.text = o.Group;
             _avatar.text = S.Avatar;
+            _avatar.EnableInClassList("is-alone", !o.IsVariant);
             _slash.Show(o.IsVariant);
             _variant.text = o.VariantName ?? "";
             _queued.Set(o.Queued).SetEnabled(!S.Busy);

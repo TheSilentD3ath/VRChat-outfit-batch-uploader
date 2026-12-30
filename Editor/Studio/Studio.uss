@@ -38,7 +38,7 @@
     --surface: #FFFFFF;
     --raised: #E4EDF5;
     --hover: #D3E1ED;
-    --pressed: #C3D5E4;
+    --pressed: #C8D9E7;
     --line: #DAE3EB;
     --control: #73859A;
     --track: #DDE7F0;
@@ -150,6 +150,11 @@
 .btn--link:hover  { background-color: var(--raised); }
 .btn--link:active { background-color: var(--pressed); }
 
+/* A button that cannot be used stays readable and only loses its face. What is missing stands beside it. */
+.btn:disabled        { opacity: 1; color: var(--muted); border-color: var(--line); background-color: transparent; }
+.btn--link:disabled,
+.btn--quiet:disabled { border-color: transparent; }
+
 /* Blocks have a tint of their own. Their buttons stand out by the lighter face. */
 .block .btn { min-height: 32px; }
 
@@ -241,6 +246,7 @@
 .nav__tab:hover      { color: var(--text); }
 
 .nav__tab.is-on {
+    padding-top: 1px;
     color: var(--action);
     border-bottom-width: 3px;
     border-bottom-color: var(--action);
@@ -312,6 +318,8 @@
     background-color: var(--surface);
 }
 
+.search.has-focus { padding: 0 3px 0 11px; border-width: 2px; border-color: var(--action); }
+
 .search > .icon { color: var(--muted); }
 .search > .btn  { min-height: 32px; width: 32px; }
 
@@ -349,6 +357,13 @@
     background-color: var(--surface);
 }
 
+/* The frame grows inwards, so nothing moves. */
+.field .field__row.has-focus                                { border-width: 2px; border-color: var(--action); }
+.field .field__row.has-focus .unity-base-text-field__input { height: 30px; padding: 0 11px; }
+.field .field__row.has-focus .field__hint                  { left: 13px; }
+
+.field:disabled { opacity: 0.7; }
+
 .field__problem { margin-top: 6px; white-space: normal; color: var(--tone); }
 
 /* ---- Outfits as gallery ------------------------------------- */
@@ -378,8 +393,10 @@
     justify-content: center;
     border-radius: 8px;
     overflow: hidden;
-    -unity-background-scale-mode: scale-to-fit;
+    -unity-background-scale-mode: scale-and-crop;
 }
+
+.tile__art.is-cutout { -unity-background-scale-mode: scale-to-fit; }
 
 .tile__hanger                      { width: 48px; height: 48px; }
 .tile__art.has-picture .tile__hanger { display: none; }
@@ -507,6 +524,7 @@
 .tick.is-partly .tick__box   { border-color: var(--action); background-color: var(--action); }
 .tick.is-on .icon            { display: flex; }
 .tick.is-partly .tick__part  { display: flex; }
+.tick:disabled               { opacity: 0.7; }
 .tick__text                  { margin-left: 8px; font-size: 14px; flex-shrink: 1; white-space: normal; }
 
 .tile > .tick                { position: absolute; }
@@ -562,12 +580,13 @@
 .side__head { flex-shrink: 0; padding: 0 20px 0 24px; }
 
 .side__title         { font-size: 22px; -unity-font-style: bold; white-space: normal; }
-.side__line          { flex-direction: row; align-items: center; justify-content: space-between; }
-.side__crumbs        { flex-direction: row; flex-shrink: 1; min-width: 0; font-size: 14px; color: var(--muted); }
-.side__avatar        { flex-shrink: 8; overflow: hidden; text-overflow: ellipsis; }
+.side__line          { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+.side__crumbs        { flex-direction: row; flex-shrink: 1; min-width: 0; margin: 4px 16px 4px 0; font-size: 14px; color: var(--muted); }
+.side__avatar        { flex-shrink: 0; max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+.side__avatar.is-alone { flex-shrink: 1; max-width: none; }
 .side__slash         { flex-shrink: 0; margin: 0 8px; }
 .side__variant       { flex-shrink: 1; color: var(--sakura); -unity-font-style: bold; white-space: normal; }
-.side__line > .tick  { flex-shrink: 0; margin-left: 12px; }
+.side__line > .tick  { flex-shrink: 0; margin-left: -6px; }
 
 .members__row { flex-direction: row; flex-wrap: wrap; padding: 12px 20px 0 20px; }
 
@@ -613,6 +632,7 @@
 .tabs__tab:hover { color: var(--text); }
 
 .tabs__tab.is-on {
+    padding-top: 1px;
     color: var(--action);
     border-bottom-width: 3px;
     border-bottom-color: var(--action);

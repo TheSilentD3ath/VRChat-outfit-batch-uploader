@@ -56,7 +56,7 @@ namespace ShiroTools
             _hint = Kit.Text(T.SearchHint, "field__hint");
             _hint.pickingMode = PickingMode.Ignore;
             _clear = Kit.IconPress(Glyph.Close, T.ClearSearch, "btn btn--quiet btn--icon", ClearSearch).Named("search-clear");
-            _searchRow = Kit.Box("search", new Icon(Glyph.Search), Kit.Box("field__row", _search, _hint), _clear);
+            _searchRow = Kit.Box("search", new Icon(Glyph.Search), Kit.Box("field__row", _search, _hint), _clear).Framing(_search);
 
             _scroll.Add(_grid);
             _scroll.contentViewport.RegisterCallback<GeometryChangedEvent>(e => Arrange());
@@ -325,9 +325,10 @@ namespace ShiroTools
             _tick.tooltip = members.All(o => o.Queued) ? t.Unqueue : t.Queue(members.Count);
             _tick.SetEnabled(!state.Busy);
 
-            var picture = _view.Do.Preview(first.Name);
+            var picture = _view.Do.Preview(first.Name, out bool cutOut);
             _art.style.backgroundImage = picture != null ? new StyleBackground(picture) : new StyleBackground(StyleKeyword.None);
             _art.EnableInClassList("has-picture", picture != null);
+            _art.EnableInClassList("is-cutout", cutOut);
             ShowProgress();
         }
 

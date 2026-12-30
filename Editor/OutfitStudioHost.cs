@@ -273,17 +273,19 @@ namespace ShiroTools
 
         // ---- Pictures ---------------------------------------------------------------------------
         //  Unity renders the prefab's picture in the background and only keeps the latest ones, so
-        //  every picture is copied once.
-        [NonSerialized] private readonly Dictionary<GameObject, Texture2D> _pictures = new Dictionary<GameObject, Texture2D>();
+        //  every picture is copied once, without its grey background if that can be told from the outfit.
+        [NonSerialized] private readonly Dictionary<GameObject, (Texture2D image, bool cutOut)> _pictures =
+            new Dictionary<GameObject, (Texture2D, bool)>();
         [NonSerialized] private readonly HashSet<GameObject> _picturesDue = new HashSet<GameObject>();
 
-        Texture2D IStudioActions.Preview(string outfit)
+        Texture2D IStudioActions.Preview(string outfit, out bool cutOut)
         {
+            cutOut = false;
             var go = Entry(outfit)?.Go;
             if (go == null) return null;
-            if (_pictures.TryGetValue(go, out var picture)) return picture;
-            _picturesDue.Add(go);
-            return null;
+            if (!_pictures.TryGetValue(go, out var picture)) _picturesDue.Add(go);
+            cutOut = picture.cutOut;
+            return picture.image;
         }
 
         private void LoadPictures()
@@ -296,23 +298,48 @@ namespace ShiroTools
 
                 _picturesDue.Remove(go);
                 if (go == null) continue;
-                _pictures[go] = picture != null ? CopyOf(picture) : null;   // null = this outfit has none
+                _pictures[go] = picture != null ? CopyOf(picture) : default;   // default = this outfit has none
                 _studioStale = true;
             }
         }
 
-        private static Texture2D CopyOf(Texture2D picture)
+        private static (Texture2D image, bool cutOut) CopyOf(Texture2D picture)
         {
-            var copy = new Texture2D(picture.width, picture.height, picture.graphicsFormat, TextureCreationFlags.None)
-                { hideFlags = HideFlags.HideAndDontSave };
+            var format = picture.graphicsFormat;
+            if (picture.isReadable && CutOut(picture) is byte[] pixels)
+            {
+                var cut = Empty(GraphicsFormatUtility.GetGraphicsFormat(TextureFormat.RGBA32, GraphicsFormatUtility.IsSRGBFormat(format)));
+                cut.SetPixelData(pixels, 0);
+                cut.Apply(false, true);
+                return (cut, true);
+            }
+            var copy = Empty(format);
             Graphics.CopyTexture(picture, 0, 0, copy, 0, 0);
-            return copy;
+            return (copy, false);
+
+            Texture2D Empty(GraphicsFormat f) =>
+                new Texture2D(picture.width, picture.height, f, TextureCreationFlags.None) { hideFlags = HideFlags.HideAndDontSave };
+        }
+
+        /// <summary>The picture without its grey background. Null if that is not certain.</summary>
+        private static byte[] CutOut(Texture2D picture)
+        {
+            var colours = picture.GetPixels32();
+            var pixels = new byte[colours.Length * 4];
+            for (int i = 0; i < colours.Length; i++)
+            {
+                pixels[i * 4]     = colours[i].r;
+                pixels[i * 4 + 1] = colours[i].g;
+                pixels[i * 4 + 2] = colours[i].b;
+                pixels[i * 4 + 3] = 255;
+            }
+            return Cutout.ClearBackground(pixels, picture.width) ? pixels : null;
         }
 
         private void DropPictures()
         {
             foreach (var picture in _pictures.Values)
-                if (picture != null) DestroyImmediate(picture);
+                if (picture.image != null) DestroyImmediate(picture.image);
             _pictures.Clear();
             _picturesDue.Clear();
             _studioStale = true;   // the view still shows them

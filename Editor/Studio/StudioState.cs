@@ -153,7 +153,7 @@ namespace ShiroTools
         void ShowFolder();
 
         void SetQueued(List<string> outfits, bool queued);
-        Texture2D Preview(string outfit);        // null = none, or not loaded yet
+        Texture2D Preview(string outfit, out bool cutOut);   // null = none, or not loaded yet. Cut out = without its background.
 
         void Check(List<string> outfits);
         void Show(CheckResult result);

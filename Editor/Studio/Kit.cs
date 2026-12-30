@@ -88,6 +88,14 @@ namespace ShiroTools
             return element;
         }
 
+        /// <summary>The frame around an input lights up with it. A style sheet cannot ask what is inside.</summary>
+        public static VisualElement Framing(this VisualElement frame, TextField input)
+        {
+            input.RegisterCallback<FocusInEvent>(e => frame.AddToClassList("has-focus"));
+            input.RegisterCallback<FocusOutEvent>(e => frame.RemoveFromClassList("has-focus"));
+            return frame;
+        }
+
         public static void SetTone(this VisualElement element, Tone tone)
         {
             foreach (Tone t in Enum.GetValues(typeof(Tone)))
@@ -304,7 +312,7 @@ namespace ShiroTools
             _hint.pickingMode = PickingMode.Ignore;
             _field.name = key;
 
-            this.Class("field").With(Kit.Box("field__row", _field, _hint), _problem);
+            this.Class("field").With(Kit.Box("field__row", _field, _hint).Framing(_field), _problem);
             Fill(ui.Draft(key) ?? saved);
 
             _field.RegisterValueChangedCallback(e =>

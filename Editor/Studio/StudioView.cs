@@ -74,8 +74,9 @@ namespace ShiroTools
 
             RegisterCallback<GeometryChangedEvent>(e => Fit(e.newRect.width, e.newRect.height));
             RegisterCallback<KeyDownEvent>(OnKey);
-            // The focus ring is for people who use the keyboard. A mouse click does not need one.
-            RegisterCallback<KeyDownEvent>(e => AddToClassList("keys"), TrickleDown.TrickleDown);
+            // As long as nothing has the focus, keys go to the window itself and never come by here.
+            RegisterCallback<AttachToPanelEvent>(e => e.destinationPanel.visualTree.RegisterCallback<KeyDownEvent>(OnWindowKey, TrickleDown.TrickleDown));
+            RegisterCallback<DetachFromPanelEvent>(e => e.originPanel.visualTree.UnregisterCallback<KeyDownEvent>(OnWindowKey, TrickleDown.TrickleDown));
             RegisterCallback<PointerDownEvent>(e => RemoveFromClassList("keys"), TrickleDown.TrickleDown);
         }
 
@@ -272,6 +273,12 @@ namespace ShiroTools
                     SetQueueOpen(true);
                     break;
             }
+        }
+
+        private void OnWindowKey(KeyDownEvent e)
+        {
+            AddToClassList("keys");   // shows the focus ring. After a mouse click nobody needs it.
+            if (e.target == e.currentTarget) OnKey(e);
         }
 
         private void OnKey(KeyDownEvent e)
