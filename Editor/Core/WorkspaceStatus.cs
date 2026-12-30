@@ -6,6 +6,8 @@
 //  decides which one: a pending decision or a blocking problem
 //  comes before activity, activity before leftovers, and "ready"
 //  only when the SDK's checks are current and clean.
+//  A running batch comes first all the same: no blocked outfit can
+//  be in it, so what is wrong with the selected one can wait.
 // ============================================================
 
 namespace ShiroTools
