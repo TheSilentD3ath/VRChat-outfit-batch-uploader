@@ -1,0 +1,150 @@
+// Draws the view in Chromium and passes on what a person does.
+//
+// The view's own C# code runs in a program (Driver.cs), which says what is in the window. The browser
+// works out the layout and tells the program where everything is, until nothing changes any more.
+// tools/view-check.py builds the program and starts the scripts that use this one.
+const { chromium } = require('playwright');
+const { spawn } = require('child_process');
+const path = require('path'),
+  readline = require('readline');
+const BUILT = process.env.OUTFIT_VIEW,
+  DOTNET = process.env.OUTFIT_DOTNET;
+
+class Program {
+  constructor() {
+    this.p = spawn(DOTNET, [path.join(BUILT, 'view.dll')], { stdio: ['pipe', 'pipe', 'inherit'] });
+    this.lines = readline.createInterface({ input: this.p.stdout });
+    this.waiting = [];
+    this.lines.on('line', l => this.waiting.shift()(JSON.parse(l)));
+  }
+  ask(command) {
+    return new Promise((ok, no) => {
+      this.waiting.push(a => (a.error ? no(new Error(a.error)) : ok(a)));
+      this.p.stdin.write(JSON.stringify(command) + '\n');
+    });
+  }
+  end() {
+    this.p.stdin.end();
+  }
+}
+
+/** One window. A scene is a set of sample outfits, see SampleHost.cs. */
+class View {
+  static async open(options = {}) {
+    const v = new View();
+    v.browser = options.browser || (await chromium.launch());
+    v.own = !options.browser;
+    v.program = new Program();
+    v.log = [];
+    return v;
+  }
+  async start(scene, o = {}) {
+    if (this.page) await this.page.context().close();
+    const context = await this.browser.newContext({ viewport: { width: o.width || 1180, height: o.height || 768 }, deviceScaleFactor: o.scale || 1 });
+    this.page = await context.newPage();
+    await this.page.goto('file://' + path.join(BUILT, 'view.html'));
+    this.shown = null;
+    this.log = [];
+    await this.do({ do: 'start', scene, ...o });
+    await this.do({ do: 'wait', ms: 30 });
+  }
+  async do(command) {
+    let answer = await this.program.ask(command);
+    this.log.push(...answer.log);
+    for (let i = 0; i < 12; i++) {
+      this.focus = answer.focus;
+      if (answer.html === this.shown && !answer.told) return answer;
+      this.shown = answer.html;
+      const boxes = await this.page.evaluate(html => {
+        const w = document.getElementById('window');
+        w.innerHTML = html;
+        const boxes = {};
+        for (const e of w.querySelectorAll('[data-id]')) {
+          const r = e.getBoundingClientRect();
+          const b = [r.x, r.y, r.width, r.height];
+          if (getComputedStyle(e).display === 'none') {
+            boxes[e.dataset.id] = [];
+            continue;
+          }
+          if (e.hasAttribute('data-draw')) {
+            const s = getComputedStyle(e);
+            for (const side of ['Left', 'Top', 'Right', 'Bottom']) b.push(parseFloat(s['padding' + side]) + parseFloat(s['border' + side + 'Width']));
+          }
+          boxes[e.dataset.id] = b;
+        }
+        return boxes;
+      }, answer.html);
+      answer = await this.program.ask({ do: 'boxes', boxes });
+      this.log.push(...answer.log);
+    }
+    throw new Error('The layout does not settle.');
+  }
+  /** Clicks where the element with this name is seen, like a mouse would. */
+  async click(name, ms = 30) {
+    const id = await this.page.evaluate(name => {
+      const selector = /^[.[]/.test(name);
+      const e = [...document.querySelectorAll(selector ? name : '[data-name]')].find(e => selector || e.dataset.name === name);
+      if (!e) return { error: 'There is no ' + name };
+      const r = e.getBoundingClientRect(),
+        at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      if (!at || !e.contains(at))
+        return { error: name + ' cannot be clicked: ' + (at ? at.className : 'outside of the window') + ' ' + JSON.stringify(r) };
+      return { id: +at.closest('[data-id]').dataset.id };
+    }, name);
+    if (id.error) throw new Error(id.error);
+    return this.do({ do: 'click', id: id.id, ms });
+  }
+  async tile(key, ms = 30) {
+    const id = await this.page.evaluate(key => {
+      const e = [...document.querySelectorAll('.tile')].find(t => t.querySelector('.tile__name').textContent === key);
+      return e ? +e.querySelector('.tile__name').dataset.id : 0;
+    }, key);
+    if (!id) throw new Error('There is no tile ' + key);
+    return this.do({ do: 'click', id, ms });
+  }
+  key(key, shift = false, ms = 30) {
+    return this.do({ do: 'key', key, shift, ms });
+  }
+  async type(text) {
+    for (const c of text) await this.key(c, false, 0);
+  }
+  wait(ms) {
+    return this.do({ do: 'wait', ms });
+  }
+  async wheel(selector, lines) {
+    const id = await this.page.evaluate(s => +document.querySelector(s).closest('[data-id]').dataset.id, selector);
+    return this.do({ do: 'wheel', id, lines, ms: 20 });
+  }
+  /** Turns the wheel over the panel until the element with this name can be seen. */
+  async into(name, over = '.side__content') {
+    for (let i = 0; i < 40; i++) {
+      const where = await this.page.evaluate(
+        ([name, over]) => {
+          const e = document.querySelector(`[data-name="${CSS.escape(name)}"]`),
+            r = e.getBoundingClientRect(),
+            o = document.querySelector(over).closest('.unity-scroll-view').getBoundingClientRect();
+          return r.bottom > o.bottom ? 1 : r.top < o.top ? -1 : 0;
+        },
+        [name, over],
+      );
+      if (where === 0) return;
+      await this.wheel(over, where);
+    }
+    throw new Error('Scrolling never shows ' + name);
+  }
+  text(selector) {
+    return this.page.evaluate(
+      s => [...document.querySelectorAll(s)].filter(e => e.getClientRects().length).map(e => e.innerText.replace(/\s+/g, ' ').trim()),
+      selector,
+    );
+  }
+  async shot(file) {
+    await this.page.screenshot({ path: file });
+  }
+  async close() {
+    this.program.end();
+    if (this.page) await this.page.context().close();
+    if (this.own) await this.browser.close();
+  }
+}
+module.exports = { View };
