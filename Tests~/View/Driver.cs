@@ -1,10 +1,12 @@
 // ============================================================
 //  Runs the view without Unity
 //
-//  Reads one command per line (JSON) and answers with one line:
-//  what is in the window now, and what was asked of the host.
-//  view.js is the other side. "--style" checks the style sheet.
-//  Everything is started by tools/view-check.py.
+//  Reads one command per line (JSON). Whenever the view has to be
+//  drawn meanwhile, it writes what is in the window now and reads
+//  where everything is. The last line says that the command is done
+//  and what was asked of the host. view.js is the other side.
+//  "--style" checks the style sheet. Everything is started by
+//  tools/view-check.py.
 // ============================================================
 using System;
 using System.Collections.Concurrent;
@@ -26,7 +28,11 @@ namespace ShiroTools.Preview
             public override void Post(SendOrPostCallback call, object state) => Work.Add(() => call(state));
         }
 
+        private const int PASSES = 9;   // Unity gives up after ten and reports an error
+
         private static SampleHost _host;
+        private static string _drawn;    // what the browser shows
+        private static int _passes;
         private static readonly Stopwatch Clock = Stopwatch.StartNew();
 
         private static int Main(string[] args)
@@ -40,16 +46,31 @@ namespace ShiroTools.Preview
                 object answer;
                 try
                 {
-                    var c = JsonDocument.Parse(line).RootElement;
-                    bool told = Do(c, thread);
-                    answer = new { html = _host.Panel.Html(), told, log = _host.Log.ToArray(), focus = Name(_host.Panel.Focus.focusedElement),
-                        planned = Panel.Scheduled.Count(i => i.Of.panel != null) };
+                    _passes = 0;
+                    Do(JsonDocument.Parse(line).RootElement, thread);
+                    answer = new { log = _host.Log.ToArray(), focus = Name(_host.Panel.Focus.focusedElement), passes = _passes,
+                        planned = Panel.Scheduled.Count(i => i.Of.panel != null) };   // what the view wants to do later by itself
                     _host.Log.Clear();
                 }
                 catch (Exception ex) { answer = new { error = ex.ToString() }; }
                 Console.WriteLine(JsonSerializer.Serialize(answer));
             }
             return 0;
+        }
+
+        /// <summary>Has the view drawn and tells it where everything is, until nothing changes any more.</summary>
+        private static void LayOut()
+        {
+            for (int pass = 1; ; pass++)
+            {
+                string html = _host.Panel.Html();
+                if (html == _drawn) return;
+                if (pass > PASSES) throw new InvalidOperationException("The layout does not settle.");
+                _passes = Math.Max(_passes, pass);
+                _drawn = html;
+                Console.WriteLine(JsonSerializer.Serialize(new { draw = html }));
+                _host.Panel.Boxes(JsonSerializer.Deserialize<Dictionary<int, float[]>>(Console.ReadLine()));
+            }
         }
 
         private static string Name(VisualElement e)
@@ -63,7 +84,7 @@ namespace ShiroTools.Preview
             return "";
         }
 
-        private static bool Do(JsonElement c, OneThread thread)
+        private static void Do(JsonElement c, OneThread thread)
         {
             string Text(string key, string or = "") => c.TryGetProperty(key, out var v) ? v.GetString() : or;
             bool Is(string key) => c.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.True;
@@ -71,7 +92,9 @@ namespace ShiroTools.Preview
             {
                 case "start":
                     Panel.Scheduled.Clear();
+                    _drawn = null;
                     _host = Scenes.Make(Text("scene"));
+                    _host.Panel.LayOutNow = LayOut;
                     _host.T = Text("lang") == "de" ? Texts.German : Texts.English;
                     _host.Dark = !Is("light");
                     _host.Still = Is("still");
@@ -88,11 +111,8 @@ namespace ShiroTools.Preview
                     _host.Ui.adding = Is("adding");
                     if (c.TryGetProperty("speed", out var speed)) _host.Speed = speed.GetInt32();
                     _host.Build();
-                    return false;
-                case "boxes":
-                    var boxes = new Dictionary<int, float[]>();
-                    foreach (var b in c.GetProperty("boxes").EnumerateObject()) boxes[int.Parse(b.Name)] = b.Value.EnumerateArray().Select(v => v.GetSingle()).ToArray();
-                    return _host.Panel.Boxes(boxes);
+                    break;
+                case "resized": _drawn = null; break;
                 case "click": _host.Panel.Click(_host.Panel.Find(c.GetProperty("id").GetInt32())); break;
                 case "key":
                     string key = Text("key");
@@ -108,13 +128,15 @@ namespace ShiroTools.Preview
                 case "wait": break;
                 default: throw new ArgumentException(c.ToString());
             }
-            long until = Clock.ElapsedMilliseconds + (c.TryGetProperty("ms", out var ms) ? ms.GetInt64() : 0);
-            do
+            long wait = c.TryGetProperty("ms", out var ms) ? ms.GetInt64() : 0, until = Clock.ElapsedMilliseconds + wait;
+            for (int tick = 1; ; tick++)
             {
                 while (thread.Work.TryTake(out var work, (int)Math.Max(0, Math.Min(10, until - Clock.ElapsedMilliseconds)))) work();
                 _host.Panel.RunScheduled(Clock.ElapsedMilliseconds);
-            } while (Clock.ElapsedMilliseconds < until);
-            return false;
+                LayOut();   // Unity draws after every tick, and only then
+                // Whoever waits at all waits until everything has settled, also on a slow computer.
+                if (Clock.ElapsedMilliseconds >= until && (wait == 0 || tick > 9 || !_host.Panel.SomethingIsDue(Clock.ElapsedMilliseconds))) return;
+            }
         }
     }
 }

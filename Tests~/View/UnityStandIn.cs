@@ -70,6 +70,7 @@ namespace UnityEngine
         public static float Sin(float f) => (float)Math.Sin(f);
         public static float Min(float a, float b) => Math.Min(a, b);
         public static float Max(float a, float b) => Math.Max(a, b);
+        public static float Clamp(float f, float min, float max) => Math.Max(min, Math.Min(max, f));
         public static int Max(int a, int b) => Math.Max(a, b);
         public static int Clamp(int v, int min, int max) => Math.Max(min, Math.Min(max, v));
         public static float Clamp01(float f) => Math.Max(0, Math.Min(1, f));
@@ -440,7 +441,9 @@ namespace UnityEngine.UIElements
         internal float High { get => _high; set { _high = Math.Max(0, value); this.value = _value; } }
     }
 
-    public sealed class ScrollView : VisualElement
+    public sealed class WheelEvent : EventBase { }
+
+    public class ScrollView : VisualElement
     {
         private readonly VisualElement _inner = new VisualElement { name = "unity-content-and-vertical-scroll-container" };
         public VisualElement contentViewport { get; } = new VisualElement { name = "unity-content-viewport", pickingMode = PickingMode.Ignore };
@@ -581,6 +584,7 @@ namespace UnityEngine.UIElements
     {
         internal static readonly List<Scheduler.Item> Scheduled = new List<Scheduler.Item>();
         public readonly VisualElement Root = new VisualElement();
+        internal Action LayOutNow;
         public VisualElement visualTree => Root;
         internal readonly FocusController Focus;
         private readonly Queue<EventBase> _waiting = new Queue<EventBase>();
@@ -591,6 +595,13 @@ namespace UnityEngine.UIElements
             Root.RootOf = this;
             Focus = new FocusController(this);
             Root.AddToClassList("unity-imgui-container-root");
+        }
+
+        /// <summary>Like Unity, it brings the layout up to date first. Nobody asks for what is found.</summary>
+        public VisualElement Pick(Vector2 point)
+        {
+            LayOutNow();
+            return null;
         }
 
         internal void Send(EventBase e)
@@ -646,6 +657,7 @@ namespace UnityEngine.UIElements
                 if (e is ScrollView view && view.Hidden > 0)
                 {
                     float before = view.verticalScroller.value;
+                    Send(new WheelEvent { target = over });
                     view.verticalScroller.value += lines * view.mouseWheelScrollSize;
                     if (view.verticalScroller.value != before) return;
                 }
@@ -653,24 +665,29 @@ namespace UnityEngine.UIElements
 
         public void RunScheduled(long now)
         {
-            foreach (var item in Scheduled.ToList())
+            foreach (var item in Scheduled.Where(i => IsDue(i, now)).ToList())
             {
-                if (item.Of.panel == null) { item.Due = null; continue; }   // waits until it is part of the window again
-                item.Due = item.Due ?? now + item.Delay;
-                if (item.Due > now) continue;
                 Scheduled.Remove(item);
                 item.Run();
             }
+        }
+
+        public bool SomethingIsDue(long now) => Scheduled.Any(i => IsDue(i, now));
+
+        private static bool IsDue(Scheduler.Item item, long now)
+        {
+            if (item.Of.panel == null) { item.Due = null; return false; }   // waits until it is part of the window again
+            item.Due = item.Due ?? now + item.Delay;
+            return item.Due <= now;
         }
 
         // ---- Exchange with the browser ----------------------------------------------------------
 
         public VisualElement Find(int id) => Root.All().FirstOrDefault(e => e.Id == id);
 
-        /// <summary>Takes the places the browser worked out. True when somebody was told about a change.</summary>
-        public bool Boxes(Dictionary<int, float[]> boxes)
+        /// <summary>Takes the places the browser worked out and tells everybody who wants to know about a change.</summary>
+        public void Boxes(Dictionary<int, float[]> boxes)
         {
-            bool told = false;
             foreach (var e in Root.All().ToList())
             {
                 if (!boxes.TryGetValue(e.Id, out var b)) continue;
@@ -690,10 +707,8 @@ namespace UnityEngine.UIElements
                 e.Moved = false;
                 if (!e.Listens<GeometryChangedEvent>()) continue;
                 Send(new GeometryChangedEvent { target = e, oldRect = e.OldRect, newRect = e.layout });
-                told = true;
             }
             foreach (var view in Root.All().OfType<ScrollView>()) view.PlaceDragger();
-            return told;
         }
 
         public string Html()

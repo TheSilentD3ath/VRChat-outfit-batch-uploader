@@ -57,6 +57,14 @@ namespace ShiroTools
             });
         }
 
+        /// <summary>Does this as soon as everything has its place. What is only scheduled mostly runs before Unity
+        /// lays out the latest changes. Asking what is under the pointer makes it do that at once.</summary>
+        public static void OnceInPlace(this VisualElement element, Action action) => element.schedule.Execute(() =>
+        {
+            element.panel.Pick(default);
+            action();
+        });
+
         /// <summary>Adds children. Nulls are skipped, so optional parts can be written inline.</summary>
         public static T With<T>(this T parent, params VisualElement[] children) where T : VisualElement
         {
@@ -334,6 +342,64 @@ namespace ShiroTools
                 p.ClosePath();
             }
             p.Fill(FillRule.NonZero);
+        }
+    }
+
+    /// <summary>A scroll view that stays where it was. Unity moves it to the top as soon as it is hidden, because
+    /// then there is nothing left to scroll.</summary>
+    internal sealed class Scroll : ScrollView
+    {
+        private readonly Action<float> _moved;
+        private bool _going;
+
+        public float At { get; private set; }
+        public bool InPlace => !_going && contentViewport.layout.height > 0;   // neither hidden nor on its way
+
+        /// <param name="moved">Is told every new position, to save it.</param>
+        public Scroll(Action<float> moved = null) : base(ScrollViewMode.Vertical)
+        {
+            _moved = moved;
+            mouseWheelScrollSize = 48;
+            verticalScroller.valueChanged += v =>
+            {
+                if (InPlace) Remember(v);   // otherwise nobody scrolled
+            };
+            contentViewport.RegisterCallback<GeometryChangedEvent>(e =>
+            {
+                if (!(e.oldRect.height > 0)) GoTo(At);   // shown again
+            });
+            // Whoever scrolls meanwhile has the last word.
+            RegisterCallback<WheelEvent>(e => _going = false, TrickleDown.TrickleDown);
+            verticalScroller.RegisterCallback<PointerDownEvent>(e => _going = false, TrickleDown.TrickleDown);
+        }
+
+        public void GoTo(float at)
+        {
+            _going = true;
+            Remember(at);
+            scrollOffset = new Vector2(0, at);   // already now, so it is not seen elsewhere for a moment
+            this.OnceInPlace(() =>
+            {
+                if (!_going) return;
+                scrollOffset = new Vector2(0, At);
+                _going = false;
+                if (InPlace) Remember(scrollOffset.y);   // it may not go that far
+            });
+        }
+
+        /// <summary>Goes just as far as it takes to see this part of the content.</summary>
+        public void Reveal(VisualElement part) => this.OnceInPlace(() =>
+        {
+            if (part == null || !contentContainer.Contains(part)) return;
+            _going = false;
+            ScrollTo(part);
+            if (InPlace) Remember(scrollOffset.y);
+        });
+
+        private void Remember(float at)
+        {
+            At = at;
+            _moved?.Invoke(at);
         }
     }
 

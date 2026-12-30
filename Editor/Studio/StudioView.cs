@@ -87,11 +87,8 @@ namespace ShiroTools
         private void BringIntoView(FocusInEvent e)
         {
             if (!ClassListContains("keys") || !(e.target is VisualElement focused)) return;
-            schedule.Execute(() =>
-            {
-                for (var around = focused.parent; around != null; around = around.parent)
-                    if (around is ScrollView scroll && scroll.contentContainer.Contains(focused)) scroll.ScrollTo(focused);
-            });
+            for (var around = focused.parent; around != null; around = around.parent)
+                if (around is Scroll scroll) scroll.Reveal(focused);
         }
 
         // ---- What is where ----------------------------------------------------------------------
@@ -261,6 +258,7 @@ namespace ShiroTools
             {
                 Ui.queueOpen = false;
                 if (Ui.page == StudioPage.Defaults) Ui.page = StudioPage.Outfits;
+                _review.ToTop();
             }
             Render();
         }

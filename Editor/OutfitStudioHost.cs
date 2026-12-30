@@ -111,7 +111,7 @@ namespace ShiroTools
             _studioUi.selected = "";
             _studioUi.search = "";
             _studioUi.detailOpen = _studioUi.queueOpen = _studioUi.reviewing = _studioUi.adding = false;
-            _studioUi.listScroll = _studioUi.detailScroll = Vector2.zero;
+            _studioUi.outfitsScroll = _studioUi.newScroll = _studioUi.detailScroll = 0;
             _studioUi.drafts.Clear();
             _notice = "";
         }

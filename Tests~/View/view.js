@@ -1,7 +1,7 @@
 // Draws the view in Chromium and passes on what a person does.
 //
-// The view's own C# code runs in a program (Driver.cs), which says what is in the window. The browser
-// works out the layout and tells the program where everything is, until nothing changes any more.
+// The view's own C# code runs in a program (Driver.cs), which says what is in the window whenever Unity
+// would draw it. The browser works out the layout and tells the program where everything is.
 // tools/view-check.py builds the program and starts the scripts that use this one.
 const { chromium } = require('playwright');
 const { spawn } = require('child_process');
@@ -10,8 +10,8 @@ const path = require('path'),
 const BUILT = process.env.OUTFIT_VIEW,
   DOTNET = process.env.OUTFIT_DOTNET;
 
-// Unity gives up after ten and reports an error.
-const PASSES = 9;
+// Milliseconds. Whoever waits at all waits until nothing is left that the view wanted to do at once.
+const SETTLED = 1;
 
 class Program {
   constructor() {
@@ -20,10 +20,10 @@ class Program {
     this.waiting = [];
     this.lines.on('line', l => this.waiting.shift()(JSON.parse(l)));
   }
-  ask(command) {
+  ask(json) {
     return new Promise((ok, no) => {
       this.waiting.push(a => (a.error ? no(new Error(a.error)) : ok(a)));
-      this.p.stdin.write(JSON.stringify(command) + '\n');
+      this.p.stdin.write(json + '\n');
     });
   }
   end() {
@@ -51,46 +51,43 @@ class View {
       this.page = await (await this.browser.newContext({ viewport, deviceScaleFactor: scale })).newPage();
       await this.page.goto('file://' + path.join(BUILT, 'view.html'));
     }
-    this.shown = null;
     this.log = [];
-    await this.do({ do: 'start', scene, ...o });
-    await this.do({ do: 'wait', ms: 30 });
+    await this.do({ do: 'start', scene, ms: SETTLED, ...o });
   }
   async do(command) {
-    let answer = await this.program.ask(command);
+    let answer = await this.program.ask(JSON.stringify(command));
+    while (answer.draw !== undefined) answer = await this.program.ask(await this.draw(answer.draw));
     this.log.push(...answer.log);
-    for (let i = 0; i < PASSES; i++) {
-      this.passes = Math.max(this.passes || 0, i);
-      this.focus = answer.focus;
-      this.planned = answer.planned; // things the view wants to do later by itself
-      if (answer.html === this.shown && !answer.told) return answer;
-      this.shown = answer.html;
-      const boxes = await this.page.evaluate(html => {
-        const w = document.getElementById('window');
-        w.innerHTML = html;
-        const boxes = {};
-        for (const e of w.querySelectorAll('[data-id]')) {
-          const r = e.getBoundingClientRect();
-          const b = [r.x, r.y, r.width, r.height];
-          if (getComputedStyle(e).display === 'none') {
-            boxes[e.dataset.id] = [];
-            continue;
-          }
-          if (e.hasAttribute('data-draw')) {
-            const s = getComputedStyle(e);
-            for (const side of ['Left', 'Top', 'Right', 'Bottom']) b.push(parseFloat(s['padding' + side]) + parseFloat(s['border' + side + 'Width']));
-          }
-          boxes[e.dataset.id] = b;
+    this.passes = Math.max(this.passes || 0, answer.passes);
+    this.focus = answer.focus;
+    this.planned = answer.planned;
+    return answer;
+  }
+  /** Shows the view and says where everything is. As text, because Playwright takes long to pass on many numbers. */
+  draw(html) {
+    this.drawn = (this.drawn || 0) + 1;
+    return this.page.evaluate(html => {
+      const w = document.getElementById('window');
+      w.innerHTML = html;
+      const boxes = {};
+      for (const e of w.querySelectorAll('[data-id]')) {
+        const r = e.getBoundingClientRect();
+        const b = [r.x, r.y, r.width, r.height];
+        if (getComputedStyle(e).display === 'none') {
+          boxes[e.dataset.id] = [];
+          continue;
         }
-        return boxes;
-      }, answer.html);
-      answer = await this.program.ask({ do: 'boxes', boxes });
-      this.log.push(...answer.log);
-    }
-    throw new Error('The layout does not settle.');
+        if (e.hasAttribute('data-draw')) {
+          const s = getComputedStyle(e);
+          for (const side of ['Left', 'Top', 'Right', 'Bottom']) b.push(parseFloat(s['padding' + side]) + parseFloat(s['border' + side + 'Width']));
+        }
+        boxes[e.dataset.id] = b;
+      }
+      return JSON.stringify(boxes);
+    }, html);
   }
   /** Clicks where the element with this name is seen, like a mouse would. */
-  async click(name, ms = 30) {
+  async click(name, ms = SETTLED) {
     const id = await this.page.evaluate(name => {
       const selector = /^[.[]/.test(name);
       const e = [...document.querySelectorAll(selector ? name : '[data-name]')].find(e => selector || e.dataset.name === name);
@@ -104,7 +101,7 @@ class View {
     if (id.error) throw new Error(id.error);
     return this.do({ do: 'click', id: id.id, ms });
   }
-  async tile(key, ms = 30) {
+  async tile(key, ms = SETTLED) {
     const id = await this.page.evaluate(key => {
       const e = [...document.querySelectorAll('.tile')].find(t => t.querySelector('.tile__name').textContent === key);
       return e ? +e.querySelector('.tile__name').dataset.id : 0;
@@ -114,11 +111,9 @@ class View {
   }
   async resize(width, height) {
     await this.page.setViewportSize({ width, height });
-    this.shown = null;
-    await this.wait(0);
-    return this.wait(30); // for what the new layout made the view plan
+    return this.do({ do: 'resized', ms: SETTLED });
   }
-  key(key, shift = false, ms = 30) {
+  key(key, shift = false, ms = SETTLED) {
     return this.do({ do: 'key', key, shift, ms });
   }
   async type(text) {
@@ -127,9 +122,17 @@ class View {
   wait(ms) {
     return this.do({ do: 'wait', ms });
   }
+  /** Waits until there is such an element. How long a run takes depends on the computer. */
+  async until(selector) {
+    for (let i = 0; i < 400; i++) {
+      if (await this.page.evaluate(s => [...document.querySelectorAll(s)].some(e => e.getClientRects().length), selector)) return;
+      await this.wait(50);
+    }
+    throw new Error('There never is ' + selector);
+  }
   async wheel(selector, lines) {
     const id = await this.page.evaluate(s => +document.querySelector(s).closest('[data-id]').dataset.id, selector);
-    return this.do({ do: 'wheel', id, lines, ms: 20 });
+    return this.do({ do: 'wheel', id, lines, ms: SETTLED });
   }
   /** Turns the wheel over the panel until the element with this name can be seen. */
   async into(name, over = '.side__content') {

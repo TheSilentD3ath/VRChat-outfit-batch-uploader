@@ -133,7 +133,8 @@ namespace ShiroTools
 
         private readonly StudioView _view;
         private readonly Live _content = new Live();
-        private readonly ScrollView _scroll = new ScrollView(ScrollViewMode.Vertical) { mouseWheelScrollSize = 48 };
+        private readonly Scroll _scroll = new Scroll();
+        private UploadRun _listed;
 
         private Texts T => _view.T;
         private StudioState S => _view.State;
@@ -151,6 +152,9 @@ namespace ShiroTools
             this.Show(open);
             _view.EnableInClassList("queue-open", open);
             if (open) _content.Show(S.Run != null ? Run(S.Run) : Queue());
+            if (_listed == S.Run) return;
+            _listed = S.Run;
+            _scroll.GoTo(0);
         }
 
         private VisualElement Queue()
@@ -223,6 +227,7 @@ namespace ShiroTools
     {
         private readonly StudioView _view;
         private readonly Live _content = new Live();
+        private readonly Scroll _scroll = new Scroll();
 
         private Texts T => _view.T;
         private StudioState S => _view.State;
@@ -230,14 +235,15 @@ namespace ShiroTools
         public ReviewPage(StudioView view)
         {
             _view = view;
-            var scroll = new ScrollView(ScrollViewMode.Vertical) { mouseWheelScrollSize = 48 };
-            scroll.Add(_content);
+            _scroll.Add(_content);
             this.Class("review").Below(QueuePanel.ROWS, "tight").With(
                 Kit.Box("title__row",
                     Kit.IconPress(Glyph.Left, T.Back(T.PageOutfits), "btn btn--icon title__back", () => view.SetReviewing(false)).Named("review-back"),
                     Kit.Text(T.ReviewBatch, "title")),
-                scroll);
+                _scroll);
         }
+
+        public void ToTop() => _scroll.GoTo(0);
 
         private static bool IsBlocked(StudioOutfit o) => o.Status.Kind == StatusKind.ActionRequired;
 

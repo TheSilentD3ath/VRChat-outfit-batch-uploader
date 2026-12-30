@@ -27,7 +27,7 @@ namespace ShiroTools
         private readonly Live _members = new Live("members");
         private readonly VisualElement _top;   // name, variants and tabs
         private readonly Dictionary<StudioTab, Button> _tabs = new Dictionary<StudioTab, Button>();
-        private readonly ScrollView _scroll = new ScrollView(ScrollViewMode.Vertical) { mouseWheelScrollSize = 48 };
+        private readonly Scroll _scroll;
         private readonly Live _content = new Live("side__content");
         private string _showing = "";     // outfit and tab, to start a new page at its top
         private string _confirming = "";  // the correction that is being explained before it runs
@@ -45,8 +45,7 @@ namespace ShiroTools
             _queued = new Tick(T.InBatch, ToggleQueued).Named("queued");
             var tabs = Kit.Box("tabs", Tab(StudioTab.Checks, T.TabChecks), Tab(StudioTab.Performance, T.TabPerformance), Tab(StudioTab.Details, T.TabDetails));
 
-            _scroll.Add(_content);
-            _scroll.verticalScroller.valueChanged += v => _view.Ui.detailScroll = _scroll.scrollOffset;
+            _scroll = new Scroll(at => view.Ui.detailScroll = at).With(_content);
             _top = Kit.Box("side__top",
                 Kit.Box("side__head", _title,
                     Kit.Box("side__line", Kit.Box("side__crumbs", _avatar, _slash, _variant), _queued)),
@@ -107,9 +106,7 @@ namespace ShiroTools
             _content.Show(tab == StudioTab.Checks ? Checks(o) : tab == StudioTab.Performance ? Performance(o) : Details(o), S.Checking == o.Name);
             if (!turned) return;
             // The first page after a script reload continues where it was, every other one starts at the top.
-            var offset = firstPage ? _view.Ui.detailScroll : default;
-            _scroll.scrollOffset = offset;
-            schedule.Execute(() => _scroll.scrollOffset = offset);
+            _scroll.GoTo(firstPage ? _view.Ui.detailScroll : 0);
         }
 
         /// <summary>The outfit and its variants, to move between them.</summary>
@@ -246,13 +243,9 @@ namespace ShiroTools
         public void PointToFirstIssue()
         {
             var first = this.Q(className: "issue") ?? this.Q(className: "check") ?? _content;
-            schedule.Execute(() =>
-            {
-                if (first.panel == null) return;
-                _scroll.ScrollTo(first);
-                first.AddToClassList("is-pointed");
-                schedule.Execute(() => first.RemoveFromClassList("is-pointed")).StartingIn(900);
-            });
+            _scroll.Reveal(first);
+            first.AddToClassList("is-pointed");
+            schedule.Execute(() => first.RemoveFromClassList("is-pointed")).StartingIn(900);
         }
 
         // ---- Performance ------------------------------------------------------------------------

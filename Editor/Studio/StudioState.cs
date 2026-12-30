@@ -129,9 +129,18 @@ namespace ShiroTools
         public bool reviewing;
         public bool adding;
         public SimulatedEnding ending;
-        public Vector2 listScroll;
-        public Vector2 detailScroll;
+        public float outfitsScroll, newScroll, detailScroll;
         public List<StudioDraft> drafts = new List<StudioDraft>();
+
+        public float ListScroll
+        {
+            get => page == StudioPage.New ? newScroll : outfitsScroll;
+            set
+            {
+                if (page == StudioPage.New) newScroll = value;
+                else                        outfitsScroll = value;
+            }
+        }
 
         public string Draft(string field) => drafts.FirstOrDefault(d => d.field == field)?.text;
 

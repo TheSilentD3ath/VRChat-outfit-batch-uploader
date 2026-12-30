@@ -43,8 +43,8 @@ const flows = {
     is('start is held back for a moment', await v.disabled('start'), true);
     await v.wait(620);
     is('start', await v.disabled('start'), false);
-    await v.click('start', 0);
-    await v.wait(1500);
+    await v.click('start');
+    await v.until(v.named('done'));
     is('result', await one(v, '.batch__title'), '3 of 3 uploaded');
     is('says it was no upload', await one(v, '.batch__text'), 'Played through. Nothing was built or sent.');
     is('per upload', await one(v, '.drawer .line__status'), 'Simulated | Simulated | Simulated');
@@ -98,7 +98,8 @@ const flows = {
     await v.key('Return', false, 620);
     is('review page', await one(v, '.review .title'), 'Review batch');
     await tab('start');
-    await v.key('Return', false, 1500);
+    await v.key('Return');
+    await v.until(v.named('done'));
     is('result', await one(v, '.batch__title'), '3 of 3 uploaded');
     await tab('done');
     await v.key('Return');
@@ -183,8 +184,8 @@ const flows = {
     };
     await go();
     await v.wait(700);
-    await v.click('cancel', 0);
-    await v.wait(900);
+    await v.click('cancel');
+    await v.until(v.named('done'));
     is('cancelled', await one(v, '.batch__title'), /^[01] of 2 uploaded$/);
     is('says so', await one(v, '.batch__text'), /Cancelled: [12]/);
     await v.click('done');
@@ -195,7 +196,7 @@ const flows = {
     ]) {
       await v.start('ready', { speed: 40, ending });
       await go();
-      await v.wait(1200);
+      await v.until(v.named('done'));
       is(ending + ', Sharky', await one(v, '.who__status'), header);
       is(ending + ', counts', await one(v, '.batch__text'), text);
       is(ending + ', the other one arrived', await one(v, '.batch__title'), '1 of 2 uploaded');
@@ -313,6 +314,16 @@ const flows = {
       async v => {
         const detail = width < 860;
         const hidden = [];
+        // Where the focus is, and whether any of it can be seen.
+        const focused = () =>
+          v.page.evaluate(() => {
+            const f = document.querySelector('._focus');
+            const e = f && (f.closest('[data-type=TextField]') || f);
+            if (!e) return ['', false];
+            const r = e.getBoundingClientRect();
+            const shares = [0.05, 0.3, 0.5, 0.7, 0.95];
+            return [e.dataset.id, shares.some(x => shares.some(y => e.contains(document.elementFromPoint(r.x + r.width * x, r.y + r.height * y))))];
+          });
         for (const [scene, o] of [
           ['variants', { detail, tab: 'Details' }],
           ['blocked', { detail }],
@@ -326,14 +337,7 @@ const flows = {
           const stops = [];
           for (let i = 0; i < 80; i++) {
             await v.key('Tab', false, 0);
-            const [id, inSight] = await v.page.evaluate(() => {
-              const f = document.querySelector('._focus');
-              const e = f && (f.closest('[data-type=TextField]') || f);
-              if (!e) return ['', false];
-              const r = e.getBoundingClientRect();
-              const shares = [0.05, 0.3, 0.5, 0.7, 0.95];
-              return [e.dataset.id, shares.some(x => shares.some(y => e.contains(document.elementFromPoint(r.x + r.width * x, r.y + r.height * y))))];
-            });
+            const [id, inSight] = await focused();
             if (stops.includes(id)) break;
             stops.push(id);
             if (!inSight) hidden.push(`${scene} ${Object.keys(o).join('+')}: ${v.focus}`);
@@ -341,6 +345,23 @@ const flows = {
           if (stops.length < 6) hidden.push(`${scene}: only ${stops.length} stops`);
         }
         is('out of sight', hidden.slice(0, 8), []);
+
+        await v.start('blocked', { width, height, lang: 'de', detail, speed: 20 });
+        const step = async (what, focus) => {
+          is(what, v.focus.slice(0, focus.length), focus);
+          is(what + ', in sight', (await focused())[1], true);
+        };
+        for (let i = 0; i < 60 && !v.focus.startsWith('fix-'); i++) await v.key('Tab');
+        await step('a correction', 'fix-');
+        await v.key('Return');
+        await step('asked before', 'fix-cancel');
+        await v.key('Escape');
+        await step('taken back', 'fix-');
+        await v.key('Return');
+        await v.key('Tab', true);
+        await step('the other answer', 'fix-now');
+        await v.key('Return', false, 150);
+        await step('corrected, on to the next one', 'select-');
       },
     ]),
   ),
@@ -388,15 +409,98 @@ const flows = {
       await v.resize(w, h);
     is('the same at the end', await state(), before);
   },
+  async 'every page is where it was scrolled to'(v) {
+    // How far the content of the scroll view around this is moved up.
+    const at = over =>
+      v.page.evaluate(over => {
+        const content = document.querySelector(over).closest('.unity-scroll-view__content-container');
+        return Math.round(content.parentElement.getBoundingClientRect().top - content.getBoundingClientRect().top);
+      }, over);
+    await v.start('many', { width: 700, height: 700 });
+    await v.wheel('.grid', 22);
+    is('scrolled', await at('.grid'), 1056);
+    await v.tile('Coastal dress');
+    await v.wheel('.side__content', 1);
+    is('details scrolled', await at('.side__content'), 48);
+    await v.click('back');
+    is('after the details', await at('.grid'), 1056);
+    await v.tile('Coastal dress');
+    is('the same details again', await at('.side__content'), 48);
+    await v.click('tab-Details');
+    is('another tab starts at its top', await at('.side__content'), 0);
+    await v.click('back');
+    await v.click('page-Defaults');
+    await v.click('page-Outfits');
+    is('after another page', await at('.grid'), 1056);
+    await v.click('page-New');
+    is('new outfits start at their top', await at('.grid'), 0);
+    await v.click('page-Outfits');
+    is('and leave the others where they were', await at('.grid'), 1056);
+    await v.click('review');
+    await v.wheel('.review .page', 6);
+    is('review scrolled', await at('.review .page'), 288);
+    await v.click('review-back');
+    is('after the review', await at('.grid'), 1056);
+    await v.do({ do: 'rebuild', ms: 1 });
+    is('after a script reload', await at('.grid'), 1056);
+  },
+  async 'what was in view stays in view'(v) {
+    const inView = (over, what) =>
+      v.page.evaluate(
+        ([over, what]) => {
+          const port = document.querySelector(over).closest('.unity-scroll-view__content-viewport').getBoundingClientRect();
+          return [...document.querySelectorAll(what)]
+            .filter(e => e.getBoundingClientRect().top >= port.top - 1 && e.getBoundingClientRect().bottom <= port.bottom + 1)
+            .map(e => (e.querySelector('.tile__name') || e).textContent);
+        },
+        [over, what],
+      );
+    const outfits = () => inView('.grid', '.tile');
+    await v.start('many', { width: 1180, height: 700 });
+    await v.wheel('.grid', 22);
+    const first = (await outfits())[0];
+    is('scrolled', first, 'Frost jacket');
+    for (const [w, h] of [
+      [440, 700],
+      [1600, 700],
+      [700, 500],
+    ]) {
+      await v.resize(w, h);
+      is(`the first one, ${w} x ${h}`, (await outfits()).includes(first), true);
+    }
+    await v.resize(1180, 700);
+    await v.tile('Cherry dress');
+    for (const [w, h] of [
+      [1600, 700],
+      [860, 500],
+    ]) {
+      await v.resize(w, h);
+      is(`the selected one, ${w} x ${h}`, (await outfits()).includes('Cherry dress'), true);
+    }
+    await v.resize(700, 500);
+    is('only the details', await v.count('.main:not([style*=none])'), 0);
+    await v.resize(1180, 700);
+    is('the selected one, beside the details again', (await outfits()).includes('Cherry dress'), true);
+    await v.click('layout');
+    is('as a list', (await outfits()).includes('Cherry dress'), true);
+    await v.click('layout');
+    is('as a gallery', (await outfits()).includes('Cherry dress'), true);
+
+    await v.start('blocked', { width: 1180, height: 420 });
+    await v.wheel('.side__content', 20);
+    is('scrolled past the problems', (await inView('.side__content', '.issue .block__title')).length, 0);
+    await v.click('sharky');
+    is('Sharky leads back to the first one', (await inView('.side__content', '.issue .block__title'))[0], 'Duplicate playable layers');
+  },
   async 'at rest nothing moves or is planned'(v) {
     const moved = () => v.page.evaluate(() => getComputedStyle(document.querySelector('.who .sharky')).translate);
     for (const still of [false, true]) {
       await v.start('concept', { still });
       await v.wait(400);
-      const before = v.shown;
+      const before = v.drawn;
       await v.wait(400);
       is('nothing planned', v.planned, 0);
-      is('nothing drawn again', v.shown === before, true);
+      is('nothing drawn again', v.drawn - before, 0);
       await v.tile('Midnight zip', 0);
       is(still ? 'reduced motion: no hop' : 'a new pose hops once', await moved(), still ? '0px' : '0px -3px');
       await v.wait(250);

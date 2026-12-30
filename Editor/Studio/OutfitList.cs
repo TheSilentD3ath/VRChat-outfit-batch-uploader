@@ -32,11 +32,13 @@ namespace ShiroTools
         private readonly Label _hint;
         private readonly Live _help = new Live("help");
         private readonly Live _empty = new Live("empty");
-        private readonly ScrollView _scroll = new ScrollView(ScrollViewMode.Vertical) { mouseWheelScrollSize = 48 };
+        private readonly Scroll _scroll;
         private readonly VisualElement _grid = Kit.Box("grid");
         private readonly List<OutfitTile> _tiles = new List<OutfitTile>();
-        private int _columns = 1;
-        private bool _restored;
+        private (int columns, float width, float art) _fit;
+        private OutfitTile _watched;   // stays in view when the window gets another size
+        private float _watchedAt;      // below the upper edge
+        private bool _rearranging;
 
         private Texts T => _view.T;
         private StudioUi Ui => _view.Ui;
@@ -51,16 +53,24 @@ namespace ShiroTools
 
             _search.name = "search";
             _search.SetValueWithoutNotify(Ui.search);
-            _search.RegisterValueChangedCallback(e => { Ui.search = e.newValue; _view.Render(); });
+            _search.RegisterValueChangedCallback(e =>
+            {
+                Ui.search = e.newValue;
+                _view.Render();
+                _scroll.GoTo(0);
+            });
             _search.RegisterCallback<KeyDownEvent>(OnSearchKey, TrickleDown.TrickleDown);
             _hint = Kit.Text(T.SearchHint, "field__hint");
             _hint.pickingMode = PickingMode.Ignore;
             _clear = Kit.IconPress(Glyph.Close, T.ClearSearch, "btn btn--quiet btn--icon", ClearSearch).Named("search-clear");
             _searchRow = Kit.Box("search", new Icon(Glyph.Search), Kit.Box("field__row", _search, _hint), _clear).Framing(_search);
 
-            foreach (var part in new[] { _help, _empty, _grid }) _scroll.Add(part);
+            _scroll = new Scroll(at =>
+            {
+                Ui.ListScroll = at;
+                Watch();
+            }).With(_help, _empty, _grid);
             _scroll.contentViewport.RegisterCallback<GeometryChangedEvent>(e => Arrange());
-            _scroll.verticalScroller.valueChanged += v => Ui.listScroll = _scroll.scrollOffset;
             _grid.RegisterCallback<KeyDownEvent>(OnKey);
 
             this.With(Kit.Box("title__row", _title, _count, Kit.Spacer(), _layout, _add), _searchRow, _scroll);
@@ -115,6 +125,8 @@ namespace ShiroTools
             // The whole gallery is one stop for the Tab key, the arrow keys move inside it.
             if (_tiles.Count > 0 && !_tiles.Any(t => t.IsSelected)) _tiles[0].tabIndex = 0;
             Arrange();
+            if (_scroll.At != Ui.ListScroll) _scroll.GoTo(Ui.ListScroll);   // the other page, or another avatar
+            Watch();   // another one may be selected
         }
 
         public void ShowProgress()
@@ -127,16 +139,43 @@ namespace ShiroTools
             float width = _scroll.contentViewport.layout.width - SCROLLBAR;
             if (float.IsNaN(width) || width <= 0) return;
 
-            _columns = Ui.asList ? 1 : Mathf.Max(1, Mathf.FloorToInt((width + GAP) / (NARROWEST + GAP)));
-            float tile = Mathf.Floor((width - GAP * (_columns - 1)) / _columns);
-            int lastRow = (_tiles.Count - 1) / _columns;
-            for (int i = 0; i < _tiles.Count; i++)
-                _tiles[i].Fit(tile, (i + 1) % _columns == 0 ? 0 : GAP, Ui.asList || i / _columns == lastRow ? 0 : GAP);
+            int columns = Ui.asList ? 1 : Mathf.Max(1, Mathf.FloorToInt((width + GAP) / (NARROWEST + GAP)));
+            float tile = Mathf.Floor((width - GAP * (columns - 1)) / columns);
+            float art = _view.ClassListContains("short") ? Mathf.Min((tile - 16) * 0.5f, 100) : Mathf.Min((tile - 16) * 0.72f, 180);
+            var fit = (columns, tile, Mathf.Round(art));
+            if (fit != _fit) KeepInView();
+            _fit = fit;
 
-            if (_restored) return;
-            _restored = true;   // after a script reload: back to where it was scrolled to
-            var offset = Ui.listScroll;
-            schedule.Execute(() => _scroll.scrollOffset = offset);
+            int lastRow = (_tiles.Count - 1) / columns;
+            for (int i = 0; i < _tiles.Count; i++)
+                _tiles[i].Fit(tile, _fit.art, (i + 1) % columns == 0 ? 0 : GAP, Ui.asList || i / columns == lastRow ? 0 : GAP);
+        }
+
+        /// <summary>Remembers what somebody is looking at: the selected outfit if it can be seen, otherwise the first
+        /// that can, for as long as it can. It has to be known before Unity puts the outfits elsewhere.</summary>
+        private void Watch()
+        {
+            if (_rearranging || !_scroll.InPlace) return;
+            float from = _scroll.At - _grid.layout.y, to = from + _scroll.contentViewport.layout.height;
+            bool Seen(OutfitTile t) => t.layout.yMin >= from - 1 && t.layout.yMax <= to + 1;
+            if (Current is OutfitTile current && Seen(current)) _watched = current;
+            else if (!_tiles.Contains(_watched) || !Seen(_watched)) _watched = _tiles.FirstOrDefault(Seen) ?? _tiles.FirstOrDefault(t => t.layout.yMax > from);
+            if (_watched != null) _watchedAt = _watched.layout.y - from;
+        }
+
+        /// <summary>The outfits are about to get another size or other neighbours.</summary>
+        private void KeepInView()
+        {
+            if (_rearranging || _watched == null) return;
+            _rearranging = true;
+            this.OnceInPlace(() =>
+            {
+                _rearranging = false;
+                float height = _scroll.contentViewport.layout.height;
+                if (!(height > 0)) _fit = default;   // hidden by now: once it is shown again
+                else if (_tiles.Contains(_watched))
+                    _scroll.GoTo(_grid.layout.y + _watched.layout.y - Mathf.Clamp(_watchedAt, 0, Mathf.Max(0, height - _watched.layout.height)));
+            });
         }
 
         // ---- Nothing to show: what is missing, and the next step -------------------------------
@@ -180,14 +219,15 @@ namespace ShiroTools
         {
             Ui.adding = !Ui.adding;
             _view.Render();
-            if (Ui.adding) _scroll.scrollOffset = default;   // it stands above the outfits
+            if (Ui.adding) _scroll.GoTo(0);   // it stands above the outfits
         }
 
         private void ToggleLayout()
         {
             Ui.asList = !Ui.asList;
+            _watched = null;
             _view.Render();
-            schedule.Execute(ScrollToSelected);
+            _scroll.Reveal(Current);
         }
 
         // ---- Search and keys --------------------------------------------------------------------
@@ -208,16 +248,12 @@ namespace ShiroTools
 
         public void FocusSelected()
         {
-            var tile = _tiles.FirstOrDefault(t => t.IsSelected) ?? _tiles.FirstOrDefault();
-            tile?.Focus();
-            ScrollToSelected();
+            Current?.Focus();
+            _scroll.Reveal(Current);
         }
 
-        private void ScrollToSelected()
-        {
-            var tile = _tiles.FirstOrDefault(t => t.IsSelected);
-            if (tile != null) _scroll.ScrollTo(tile);
-        }
+        /// <summary>The selected outfit, or the first one if a search hides that.</summary>
+        private OutfitTile Current => _tiles.FirstOrDefault(t => t.IsSelected) ?? _tiles.FirstOrDefault();
 
         private void OnKey(KeyDownEvent e)
         {
@@ -228,8 +264,8 @@ namespace ShiroTools
             {
                 case KeyCode.LeftArrow:  to = Ui.asList ? -1 : at - 1; break;
                 case KeyCode.RightArrow: to = Ui.asList ? -1 : at + 1; break;
-                case KeyCode.UpArrow:    to = at - _columns; break;
-                case KeyCode.DownArrow:  to = at + _columns; break;
+                case KeyCode.UpArrow:    to = at - _fit.columns; break;
+                case KeyCode.DownArrow:  to = at + _fit.columns; break;
                 case KeyCode.Home:       to = 0; break;
                 case KeyCode.End:        to = _tiles.Count - 1; break;
                 case KeyCode.Space:      _tiles[at].ToggleQueued(); e.StopPropagation(); return;
@@ -345,13 +381,12 @@ namespace ShiroTools
         private static int Urgency(Tone tone) =>
             tone == Tone.Action ? 5 : tone == Tone.Error ? 4 : tone == Tone.Warning ? 3 : tone == Tone.Neutral ? 2 : 1;
 
-        public void Fit(float width, float right, float below)
+        public void Fit(float width, float art, float right, float below)
         {
             style.width = width;
             style.marginRight = right;
             style.marginBottom = below;
-            float height = _view.ClassListContains("short") ? Mathf.Min((width - 16) * 0.5f, 100) : Mathf.Min((width - 16) * 0.72f, 180);
-            _art.style.height = _row ? StyleKeyword.Null : new StyleLength(Mathf.Round(height));
+            _art.style.height = _row ? StyleKeyword.Null : new StyleLength(art);
         }
     }
 }
