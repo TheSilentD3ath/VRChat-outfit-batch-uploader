@@ -20,7 +20,7 @@ namespace ShiroTools
 {
     internal sealed class OutfitList : VisualElement
     {
-        private const float GAP = 12, NARROWEST = 168, SCROLLBAR = 14;
+        private const float GAP = 12, NARROWEST = 176, SCROLLBAR = 14;
 
         private readonly StudioView _view;
         private readonly Label _title = Kit.Text("", "title");
@@ -47,7 +47,7 @@ namespace ShiroTools
             this.Class("list");
 
             _layout = Kit.Press(null, "btn btn--quiet btn--icon", ToggleLayout).Named("layout").With(_layoutIcon);
-            _add = Kit.Press(T.AddOutfit, "btn btn--primary", ToggleHelp, Glyph.Plus).Named("add");
+            _add = Kit.Press(T.AddOutfit, "btn btn--primary", ToggleHelp, Glyph.Plus).Named("add").Tip(T.AddOutfit);   // a low window only has room for the plus
 
             _search.name = "search";
             _search.SetValueWithoutNotify(Ui.search);
@@ -63,7 +63,7 @@ namespace ShiroTools
             _scroll.verticalScroller.valueChanged += v => Ui.listScroll = _scroll.scrollOffset;
             _grid.RegisterCallback<KeyDownEvent>(OnKey);
 
-            this.With(Kit.Box("title__row", _title, _count, Kit.Spacer(), _layout, _add), _help, _searchRow, _empty, _scroll);
+            this.With(Kit.Box("title__row", _title, _count, Kit.Spacer(), _layout, _add), _searchRow, _help, _empty, _scroll);
         }
 
         // ---- Showing ----------------------------------------------------------------------------
@@ -107,8 +107,12 @@ namespace ShiroTools
             }
 
             EnableInClassList("list--rows", Ui.asList);
+            var places = state.Outfits.Select(o => o.Group).Distinct().ToList();   // also while searching, so the colours stay
             foreach (var tile in _tiles)
-                tile.Render(Ui.asList ? all.Where(o => o.Name == tile.Key).ToList() : all.Where(o => o.Group == tile.Key).ToList(), Ui.asList);
+            {
+                var members = all.Where(o => (Ui.asList ? o.Name : o.Group) == tile.Key).ToList();
+                tile.Render(members, Ui.asList, places.IndexOf(members[0].Group));
+            }
             // The whole gallery is one stop for the Tab key, the arrow keys move inside it.
             if (_tiles.Count > 0 && !_tiles.Any(t => t.IsSelected)) _tiles[0].tabIndex = 0;
             Arrange();
@@ -126,7 +130,9 @@ namespace ShiroTools
 
             _columns = Ui.asList ? 1 : Mathf.Max(1, Mathf.FloorToInt((width + GAP) / (NARROWEST + GAP)));
             float tile = Mathf.Floor((width - GAP * (_columns - 1)) / _columns);
-            for (int i = 0; i < _tiles.Count; i++) _tiles[i].Fit(tile, (i + 1) % _columns == 0 ? 0 : GAP);
+            int lastRow = (_tiles.Count - 1) / _columns;
+            for (int i = 0; i < _tiles.Count; i++)
+                _tiles[i].Fit(tile, (i + 1) % _columns == 0 ? 0 : GAP, Ui.asList || i / _columns == lastRow ? 0 : GAP);
 
             if (_restored) return;
             _restored = true;   // after a script reload: back to where it was scrolled to
@@ -267,7 +273,6 @@ namespace ShiroTools
             Key = key;
             this.Class("tile");
             focusable = true;
-            _art.Class("tint tint--" + Tint(key));
 
             _new = Kit.Text(view.T.New, "pill").Tip(view.T.NewAvatar);
             _inScene = new Icon(Glyph.Locate, "tile__scene").Tip(view.T.InScene);
@@ -278,14 +283,6 @@ namespace ShiroTools
             this.With(_art, Kit.Box("tile__text", _name, Kit.Box("tile__line", _status, _variants)),
                 Kit.Box("tile__marks", _inScene, _new), _tick, _bar);
             RegisterCallback<ClickEvent>(e => Select(true));
-        }
-
-        // Always the same colour for the same outfit. string.GetHashCode may differ between sessions.
-        private static int Tint(string name)
-        {
-            uint hash = 2166136261;
-            foreach (char c in name) hash = (hash ^ c) * 16777619;
-            return (int)(hash % TINTS);
         }
 
         public void Select(bool open)
@@ -300,7 +297,8 @@ namespace ShiroTools
             _view.Do.SetQueued(_members.Select(o => o.Name).ToList(), !_members.All(o => o.Queued));
         }
 
-        public void Render(List<StudioOutfit> members, bool row)
+        /// <param name="place">Among all outfits. Neighbours get different colours.</param>
+        public void Render(List<StudioOutfit> members, bool row, int place)
         {
             var t = _view.T;
             var state = _view.State;
@@ -315,6 +313,7 @@ namespace ShiroTools
             EnableInClassList("tile--card", !row);
             EnableInClassList("tile--variant", row && first.IsVariant);
             EnableInClassList("is-selected", IsSelected);
+            for (int i = 0; i < TINTS; i++) _art.EnableInClassList("tint--" + i, i == place % TINTS);
 
             _name.text = row ? first.ShortName : Key;
             _variants.text = row || variants == 0 ? "" : t.Variants(variants);
@@ -335,7 +334,7 @@ namespace ShiroTools
         public void ShowProgress()
         {
             var now = _view.State.RunActive ? _view.State.Run.InProgress : null;
-            bool here = now != null && _members.Any(o => o.Upload == now);
+            bool here = now != null && now.stage != UploadStage.Queued && _members.Any(o => o.Upload == now);
             _bar.Show(here);
             if (here) _bar.Set(_view.State.Progress);
         }
@@ -344,11 +343,13 @@ namespace ShiroTools
         private static int Urgency(Tone tone) =>
             tone == Tone.Action ? 5 : tone == Tone.Error ? 4 : tone == Tone.Warning ? 3 : tone == Tone.Neutral ? 2 : 1;
 
-        public void Fit(float width, float gap)
+        public void Fit(float width, float right, float below)
         {
             style.width = width;
-            style.marginRight = gap;
-            _art.style.height = _row ? StyleKeyword.Null : new StyleLength(Mathf.Round((width - 16) * (_view.ClassListContains("short") ? 0.5f : 0.72f)));
+            style.marginRight = right;
+            style.marginBottom = below;
+            float height = _view.ClassListContains("short") ? Mathf.Min((width - 16) * 0.5f, 100) : Mathf.Min((width - 16) * 0.72f, 180);
+            _art.style.height = _row ? StyleKeyword.Null : new StyleLength(Mathf.Round(height));
         }
     }
 }

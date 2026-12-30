@@ -19,7 +19,7 @@ namespace ShiroTools
         private readonly StudioView _view;
         private readonly Button _back;
         private readonly Label _title = Kit.Text("", "side__title");
-        private readonly Label _avatar = Kit.Text("");
+        private readonly Label _avatar = Kit.Text("", "side__avatar");
         private readonly Label _slash = Kit.Text("/", "side__slash");
         private readonly Label _variant = Kit.Text("", "side__variant");
         private readonly Tick _queued;
@@ -46,8 +46,8 @@ namespace ShiroTools
             _scroll.Add(_content);
             _scroll.verticalScroller.valueChanged += v => _view.Ui.detailScroll = _scroll.scrollOffset;
             this.With(_back,
-                Kit.Box("side__head",
-                    Kit.Box("side__names", _title, Kit.Box("side__crumbs", _avatar, _slash, _variant)), _queued),
+                Kit.Box("side__head", _title,
+                    Kit.Box("side__line", Kit.Box("side__crumbs", _avatar, _slash, _variant), _queued)),
                 _members, tabs, _scroll);
         }
 
@@ -83,7 +83,7 @@ namespace ShiroTools
             _members.Show(Members(o));
             foreach (var t in _tabs) t.Value.EnableInClassList("is-on", t.Key == tab);
 
-            _content.Show(tab == StudioTab.Checks ? Checks(o) : tab == StudioTab.Performance ? Performance(o) : Details(o));
+            _content.Show(tab == StudioTab.Checks ? Checks(o) : tab == StudioTab.Performance ? Performance(o) : Details(o), S.Checking == o.Name);
             if (!turned) return;
             // The first page after a script reload continues where it was, every other one starts at the top.
             var offset = firstPage ? _view.Ui.detailScroll : default;
@@ -94,7 +94,7 @@ namespace ShiroTools
         /// <summary>The outfit and its variants, to move between them.</summary>
         private VisualElement Members(StudioOutfit o)
         {
-            var all = _view.Listed.Where(x => x.Group == o.Group).ToList();
+            var all = _view.Listed.Where(x => x == o || x.Group == o.Group && x.Name != o.Name).ToList();   // two objects can have the same name
             if (all.Count < 2) return null;
             return Kit.Box("members__row", all.Select(x =>
             {
@@ -114,7 +114,7 @@ namespace ShiroTools
             bool known = o.Sdk != null && o.Sdk.Known;
 
             box.Add(Kit.Box("section__head", Kit.Text(T.SdkChecks, "section__title"),
-                known && !running ? CheckButton(o, T.Recheck, "btn btn--link") : null));
+                o.Freshness == Freshness.Fresh && known && !running ? CheckButton(o, T.Recheck, "btn btn--link") : null));
 
             if (running)
                 box.Add(Kit.Block(Tone.Action, Glyph.Search, T.Running, ""));
@@ -308,7 +308,7 @@ namespace ShiroTools
             if (!free) box.Add(Kit.Block(Tone.Neutral, Glyph.Waiting, T.Locked, ""));
 
             // Blueprint ID
-            box.Add(Kit.Text(T.BlueprintId, "section__title"));
+            box.Add(Kit.Box("section__head", Kit.Text(T.BlueprintId, "section__title")));
             box.Add(new DraftField("id|" + name, o.BlueprintId, T.BlueprintIdHint, _view.Ui, id => { Do.SetBlueprintId(name, id); return null; }, true).Enabled(free));
             if (o.IsNew)
                 box.With(Kit.Text(T.BlueprintIdNew, "para field__note"),

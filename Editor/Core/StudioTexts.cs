@@ -13,6 +13,9 @@ namespace ShiroTools
         private string Count(int n, string one, string many, string eine, string viele) =>
             string.Format(L(n == 1 ? one : many, n == 1 ? eine : viele), n);
 
+        /// <summary>"2 of 5", never broken over two lines.</summary>
+        private string Of(int n, int all) => L($"{n}\u00A0of\u00A0{all}", $"{n}\u00A0von\u00A0{all}");
+
         private CultureInfo Culture => CultureInfo.GetCultureInfo(L("en-US", "de-DE"));
         public string Number(double value) => value.ToString(value == Math.Floor(value) || value >= 100 ? "N0" : "N1", Culture);
         public string Time(DateTime time) => time.ToString("HH:mm", Culture);
@@ -56,16 +59,17 @@ namespace ShiroTools
             switch (s.Kind)
             {
                 case StatusKind.NoAvatar:             return L("Select an avatar", "Avatar auswählen");
-                case StatusKind.NoOutfit:             return L("Select an outfit", "Outfit auswählen");
+                case StatusKind.NoOutfit:             return NoOutfitsTitle;
                 case StatusKind.CheckRequired:        return L("Check required", "Prüfung nötig");
                 case StatusKind.Checking:             return L("Checking avatar", "Avatar wird geprüft");
                 case StatusKind.Ready:                return L("Ready", "Bereit");
                 case StatusKind.ReviewWarnings:       return L("Review warnings", "Warnungen ansehen");
                 case StatusKind.ActionRequired:       return L("Action required", "Eingriff nötig");
                 case StatusKind.ConfirmationRequired: return L("Confirmation required", "Bestätigung nötig");
-                case StatusKind.Building:             return L($"Building {s.Number} of {s.Total}", $"Baut {s.Number} von {s.Total}");
-                case StatusKind.Uploading:            return L($"Uploading {s.Number} of {s.Total}", $"Lädt {s.Number} von {s.Total} hoch");
-                case StatusKind.PartialFailure:       return L($"{s.Number} of {s.Total} not uploaded", $"{s.Number} von {s.Total} nicht hochgeladen");
+                case StatusKind.Pausing:              return L("Pause before ", "Pause vor ") + Of(s.Number, s.Total);
+                case StatusKind.Building:             return L("Building ", "Baut ") + Of(s.Number, s.Total);
+                case StatusKind.Uploading:            return L($"Uploading {Of(s.Number, s.Total)}", $"Lädt {Of(s.Number, s.Total)} hoch");
+                case StatusKind.PartialFailure:       return Of(s.Number, s.Total) + L(" not uploaded", " nicht hochgeladen");
                 default:                              return L("Upload complete", "Upload abgeschlossen");
             }
         }
@@ -130,6 +134,7 @@ namespace ShiroTools
             $"Drag the outfit's prefab from the Project window onto \"{folder}\" in the Hierarchy. It appears here at once, and your prefab stays as it is.",
             $"Zieh das Prefab des Outfits aus dem Project-Fenster auf „{folder}“ in der Hierarchy. Es erscheint sofort hier, dein Prefab bleibt unverändert.");
         public string ShowFolder(string folder) => L($"Show \"{folder}\" in the Hierarchy", $"„{folder}“ in der Hierarchy zeigen");
+        public string NothingNew => L("Nothing to set up", "Nichts einzurichten");
         public string AllSetUpTitle => L("Every outfit is set up", "Alle Outfits sind eingerichtet");
         public string AllSetUpText => L("Outfits without a Blueprint ID appear here until their first upload.",
                                         "Outfits ohne Blueprint-ID erscheinen hier bis zu ihrem ersten Upload.");
@@ -139,8 +144,6 @@ namespace ShiroTools
         public string TabChecks => L("Validation", "Prüfung");
         public string TabPerformance => L("Performance", "Leistung");
         public string TabDetails => "Details";
-        public string PickOutfitTitle => L("Select an outfit", "Wähle ein Outfit");
-        public string PickOutfitText => L("Its checks, performance and settings appear here.", "Hier erscheinen seine Prüfungen, Leistungswerte und Einstellungen.");
 
         public string SdkChecks => L("SDK validation", "Prüfung durch das SDK");
         public string OwnChecks => L("Outfit checks", "Prüfung des Outfits");
@@ -299,17 +302,19 @@ namespace ShiroTools
             return created == 0 ? b : updates == 0 ? a : a + ", " + b;
         }
         public string ViewQueue => L("View queue", "Warteschlange");
-        public string HideQueue => L("Hide queue", "Schließen");
+        public string Hide => L("Hide", "Ausblenden");
         public string ShowProgress => L("Show progress", "Verlauf anzeigen");
-        public string ShowResults => L("Show results", "Ergebnisse");
-        public string ReviewBatch => L("Review batch", "Batch prüfen");
+        public string ShowResults => L("Show results", "Ergebnisse anzeigen");
+        public string ReviewBatch => L("Review batch", "Batch durchsehen");
         public string Remove => L("Remove", "Entfernen");
 
         public string Simulation => L("Simulation", "Simulation");
         public string Simulated(string what) => L($"Simulation: {what}", $"Simulation: {what}");
+        public string SimulatedUpload => L("Simulated", "Simuliert");
         public string SimulatedQuestion => L("In a real upload, the VRChat SDK now asks whether you own the rights to this avatar's content, and waits for your answer.",
                                              "Bei einem echten Upload fragt das VRChat SDK jetzt, ob du die Rechte an den Inhalten dieses Avatars hast, und wartet auf deine Antwort.");
         public string Progress => L("Progress", "Verlauf");
+        public string Results => L("Results", "Ergebnisse");
         public string CheckingOf(int number, int total) => L($"Checking {number} of {total}", $"Prüfung {number} von {total}");
         public string OtherPlatforms(string current, string others) => L(
             $"Only {current} can be checked now. The SDK checks {others} once Unity has switched to it.",
@@ -357,16 +362,19 @@ namespace ShiroTools
             }
         }
         public string RunTitle(UploadRun run) => run.InProgress == null ? ""
-            : L($"{Stage(run.InProgress)}: {run.CurrentNumber} of {run.Total}", $"{Stage(run.InProgress)}: {run.CurrentNumber} von {run.Total}");
+            : run.InProgress.stage == UploadStage.Queued ? Status(new WorkspaceStatus { Kind = StatusKind.Pausing, Number = run.CurrentNumber, Total = run.Total })
+            : Stage(run.InProgress) + ": " + Of(run.CurrentNumber, run.Total);
         public string ResultTitle(UploadRun run) =>
-            L($"{run.Count(UploadOutcome.Confirmed)} of {run.Total} uploaded", $"{run.Count(UploadOutcome.Confirmed)} von {run.Total} hochgeladen");
+            Of(run.Count(UploadOutcome.Confirmed), run.Total) + L(" uploaded", " hochgeladen");
         public string ResultCounts(UploadRun run)
         {
             var parts = new System.Collections.Generic.List<string>();
             foreach (var outcome in new[] { UploadOutcome.Failed, UploadOutcome.Blocked, UploadOutcome.Declined,
                                             UploadOutcome.Unclear, UploadOutcome.Cancelled })
                 if (run.Count(outcome) > 0) parts.Add($"{Outcome(outcome)}: {run.Count(outcome)}");
-            return parts.Count == 0 ? L("VRChat has every new version.", "Alle neuen Versionen liegen bei VRChat.") : string.Join(" · ", parts);
+            if (parts.Count > 0) return string.Join(" · ", parts);
+            return run.simulated ? L("Played through. Nothing was built or sent.", "Durchgespielt. Nichts wurde gebaut oder gesendet.")
+                                 : L("VRChat has every new version.", "Alle neuen Versionen liegen bei VRChat.");
         }
         public string Retry(int n) => Count(n, "Retry {0} upload", "Retry {0} uploads", "{0} Upload wiederholen", "{0} Uploads wiederholen");
         public string RetryForReal => L("Repeat in the classic view", "In der klassischen Ansicht wiederholen");

@@ -126,9 +126,10 @@ namespace ShiroTools
 
         public static (Glyph glyph, string text, Tone tone) Standing(UploadItem item, UploadRun run, Texts t)
         {
-            string text = t.Stage(item);
+            // "Uploaded" is only said about something VRChat has.
+            string text = run.simulated && item.outcome == UploadOutcome.Confirmed ? t.SimulatedUpload : t.Stage(item);
             if (!item.IsDone)
-                return run != null && run.active && run.InProgress == item
+                return run.active && run.InProgress == item
                     ? (item.stage == UploadStage.Queued ? Glyph.Waiting : Glyph.Swimming, text, Tone.Action)
                     : (Glyph.Waiting, text, Tone.Neutral);
             switch (item.outcome)
@@ -151,24 +152,50 @@ namespace ShiroTools
     {
         private string _shown = "";
         private string _waiting;   // should have the focus again, but could not be used at that moment
+        private int _place;        // where it was among the buttons, in case it is gone for good
 
         public Live(string classes = "") => this.Class(classes);
 
         /// <summary>Returns true when the content was replaced. Null empties it.</summary>
-        public bool Show(VisualElement content)
+        /// <param name="passing">Something else follows in a moment. The focus waits for that.</param>
+        public bool Show(VisualElement content, bool passing = false)
         {
             var description = new StringBuilder();
             if (content != null) Describe(content, description);
             if (description.ToString() == _shown) return false;
             _shown = description.ToString();
 
-            string focused = NameOfFocused() ?? (NobodyHasFocus ? _waiting : null);
+            string focused = NameOfFocused();
+            if (focused != null)     _place = Buttons(this).ToList().FindIndex(b => b == focusController.focusedElement);
+            else if (NobodyHasFocus) focused = _waiting;
+            _waiting = null;
             Clear();
-            if (content != null) Add(content);
-            var target = focused != null ? this.Q(focused) : null;
-            if (target != null) target.Focus();   // while it is disabled, the view as a whole gets it
-            _waiting = target != null && !target.enabledSelf ? focused : null;
+            if (content == null) return true;
+            Add(content);
+            if (focused == null) return true;
+
+            // Whoever works with the keyboard stays where they were, also when the button they pressed is gone.
+            var target = this.Q(focused) ?? (passing ? null : NearestTo(_place));
+            if (target != null && target.canGrabFocus) target.Focus();
+            else
+            {
+                Focus();   // the view as a whole gets it
+                _waiting = focused;
+            }
             return true;
+        }
+
+        private VisualElement NearestTo(int place)
+        {
+            var buttons = Buttons(this).Where(b => b.canGrabFocus).ToList();
+            return buttons.Count == 0 ? null : buttons[Mathf.Clamp(place, 0, buttons.Count - 1)];
+        }
+
+        private static IEnumerable<Button> Buttons(VisualElement e)
+        {
+            if (e is Button button) yield return button;
+            foreach (var child in e.Children())
+                foreach (var inside in Buttons(child)) yield return inside;
         }
 
         private bool NobodyHasFocus => focusController != null && (focusController.focusedElement ?? this) is VisualElement e && (e == this || e is StudioView);

@@ -106,7 +106,7 @@ namespace ShiroTools
             _why.text = reviewing && blocked > 0 ? T.StartBlocked(blocked) : "";
             _why.Show(_why.text.Length > 0);
 
-            _queue.SetText(_view.Ui.queueOpen ? T.HideQueue : S.RunActive ? T.ShowProgress : results ? T.ShowResults : T.ViewQueue);
+            _queue.SetText(_view.Ui.queueOpen ? T.Hide : S.RunActive ? T.ShowProgress : results ? T.ShowResults : T.ViewQueue);
             _queue.Show(!checking && !reviewing && (S.RunActive || results || queue.Count > 0));
             _cancel.Show(S.RunActive || checking);
             _done.Show(results);
@@ -152,23 +152,36 @@ namespace ShiroTools
 
         private VisualElement Queue()
         {
-            var box = Kit.Box("page", Kit.Text(T.Queued(S.Queue.Count), "section__title"));
+            var box = Kit.Box("page", Kit.Text(T.InBatch, "section__title"));
             foreach (var o in S.Queue)
-                box.Add(Kit.Box("line",
-                    new StatusTag("line__status").Set(Kit.Standing(o, S)),
-                    Name(o.Name),
-                    Kit.Text(ReviewPage.PlatformsOf(new List<StudioOutfit> { o }, S, T), "line__note"),
-                    Kit.Text(o.IsNew ? T.NewAvatar : T.Update, o.IsNew ? "line__kind line__kind--new" : "line__kind"),
+                box.Add(Planned(_view, o,
                     Kit.IconPress(Glyph.Close, T.Remove, "btn btn--quiet btn--icon", () => _view.Do.SetQueued(new List<string> { o.Name }, false))
                         .Named("remove-" + o.Name).Enabled(!S.Busy)));
             return box;
         }
 
+        /// <summary>One queued outfit and what will happen to it.</summary>
+        public static VisualElement Planned(StudioView view, StudioOutfit o, Button action = null)
+        {
+            var t = view.T;
+            return Line(view, o.Name, Kit.Standing(o, view.State), action, null,
+                Kit.Text(ReviewPage.PlatformsOf(new List<StudioOutfit> { o }, view.State, t), "line__note"),
+                Kit.Text(o.IsNew ? t.NewAvatar : t.Update, o.IsNew ? "line__kind line__kind--new" : "line__kind"));
+        }
+
+        private static VisualElement Line(StudioView view, string outfit, (Glyph, string, Tone) standing, Button action, string explanation,
+            params VisualElement[] facts) =>
+            Kit.Box("line",
+                Kit.Box("line__row",
+                    Kit.Box("line__main", Name(view, outfit), Kit.Box("line__facts", new StatusTag("line__status").Set(standing)).With(facts)),
+                    action),
+                explanation != null ? Kit.Text(explanation, "line__why") : null);
+
         private VisualElement Run(UploadRun run)
         {
             var again = run.active ? new List<UploadItem>() : run.Retryable;
             var box = Kit.Box("page", Kit.Box("section__head",
-                Kit.Text(run.active ? T.Progress : T.ResultTitle(run), "section__title"),
+                Kit.Text(run.active ? T.Progress : T.Results, "section__title"),
                 run.simulated ? Kit.Text(T.Simulation, "pill pill--action") : null,
                 Kit.Spacer(),
                 again.Count == 0 ? null
@@ -185,23 +198,21 @@ namespace ShiroTools
             {
                 bool explain = item.IsDone && item.outcome != UploadOutcome.Confirmed;
                 bool unclear = item.outcome == UploadOutcome.Unclear && !run.active && run.simulated;
-                var line = Kit.Box("line",
-                    new StatusTag("line__status").Set(Kit.Standing(item, run, T)),
-                    Name(item.outfit),
-                    Kit.Text(T.Platform(item.platform), "line__note"),
+                var line = Line(_view, item.outfit, Kit.Standing(item, run, T),
                     unclear ? Kit.Press(T.UploadAgain, "btn", () => _view.Do.Simulate(new List<UploadItem> { item }, SimulatedEnding.AllSucceed))
-                        .Named("again-" + item.outfit + item.platform).Enabled(!S.Busy) : null);
+                        .Named("again-" + item.outfit + item.platform).Enabled(!S.Busy) : null,
+                    explain ? T.Explain(item) + (item.outcome == UploadOutcome.Unclear ? " " + T.RetryUnclear : "") : null,
+                    Kit.Text(T.Platform(item.platform), "line__note"));
                 line.userData = item;
                 box.Add(line);
-                if (explain) box.Add(Kit.Text(T.Explain(item) + (item.outcome == UploadOutcome.Unclear ? " " + T.RetryUnclear : ""), "line__why"));
             }
             if (!run.active && run.note.Length > 0) box.Add(Kit.Text(run.note, "small"));
             return box;
         }
 
-        private VisualElement Name(string outfit) => S.Find(outfit) == null
+        private static VisualElement Name(StudioView view, string outfit) => view.State.Find(outfit) == null
             ? (VisualElement)Kit.Text(outfit, "line__name")
-            : Kit.Press(outfit, "btn btn--link line__name", () => _view.OpenChecksOf(outfit)).Named("open-" + outfit);
+            : Kit.Press(outfit, "btn btn--link line__name", () => view.OpenChecksOf(outfit)).Named("open-" + outfit);
     }
 
     /// <summary>The queue before a start, sorted by what still needs attention.</summary>
@@ -278,12 +289,7 @@ namespace ShiroTools
             into.Add(Kit.Box("section__head section__head--next",
                 Kit.Text(title, "section__title"), Kit.Text(outfits.Count.ToString(), "section__note"), Kit.Spacer(), action));
             if (text != null) into.Add(Kit.Text(text, "para"));
-            foreach (var o in outfits)
-                into.Add(Kit.Box("line",
-                    new StatusTag("line__status").Set(Kit.Standing(o, S)),
-                    Kit.Press(o.Name, "btn btn--link line__name", () => _view.OpenChecksOf(o.Name)).Named("open-" + o.Name),
-                    Kit.Text(PlatformsOf(new List<StudioOutfit> { o }, S, T), "line__note"),
-                    Kit.Text(o.IsNew ? T.NewAvatar : T.Update, o.IsNew ? "line__kind line__kind--new" : "line__kind")));
+            foreach (var o in outfits) into.Add(QueuePanel.Planned(_view, o));
         }
 
         private void ChooseEnding() => _view.Do.ShowMenu(this.Q("ending").worldBound,

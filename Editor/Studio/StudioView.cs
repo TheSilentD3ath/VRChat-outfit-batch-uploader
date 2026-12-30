@@ -20,7 +20,7 @@ namespace ShiroTools
 {
     internal sealed class StudioView : VisualElement
     {
-        private const float NARROW = 860, SLIM = 560, SHORT = 560;
+        private const float COMPACT = 1080, NARROW = 860, SLIM = 560, SHORT = 560;
 
         public readonly IStudioActions Do;
         public readonly StudioUi Ui;
@@ -56,9 +56,9 @@ namespace ShiroTools
 
             _nav = Kit.Box("nav", Tab(StudioPage.Outfits, T.PageOutfits), Tab(StudioPage.New, T.PageNew), Tab(StudioPage.Defaults, T.PageDefaults));
 
-            _avatar = Kit.Press("", "btn picker picker--avatar", ChooseAvatar, after: Glyph.Down).Named("avatar").Tip(T.ChooseAvatar);
+            _avatar = Kit.Press("", "btn picker picker--avatar", ChooseAvatar, after: Glyph.Down).Named("avatar");
             _avatar.Insert(0, Kit.Text(T.BaseAvatar + "  /", "picker__lead"));
-            _platform = Kit.Press("", "btn picker", ChoosePlatform, after: Glyph.Down).Named("platform").Tip(T.ChoosePlatform);
+            _platform = Kit.Press("", "btn picker picker--platform", ChoosePlatform, after: Glyph.Down).Named("platform").Tip(T.ChoosePlatform);
             _more = Kit.IconPress(Glyph.More, T.MoreActions, "btn btn--icon", ShowMore).Named("more");
             _tools = Kit.Box("tools", _avatar, _platform, _more);
             _header = Kit.Box("header", _who, _nav, _tools);
@@ -113,6 +113,7 @@ namespace ShiroTools
             ShowStatus();
             foreach (var tab in _tabs) tab.Value.EnableInClassList("is-on", tab.Key == Ui.page);
             _avatar.SetText(State.HasAvatar ? State.Avatar : T.NoAvatar);
+            _avatar.tooltip = (State.HasAvatar ? State.Avatar + "\n" : "") + T.ChooseAvatar;   // long names are cut off
             _platform.SetText(T.Platform(State.Platform));
             _notice.Show(State.Notice.Length == 0 ? null : Kit.Box("notice__row " + Kit.ToneClass(State.NoticeTone),
                 new Icon(State.NoticeTone == Tone.Error ? Glyph.Problem : State.NoticeTone == Tone.Warning ? Glyph.Warning :
@@ -166,7 +167,8 @@ namespace ShiroTools
             _who.tooltip = T.SharkyDoes(_kind);
 
             bool aboutRun = _kind >= StatusKind.ConfirmationRequired;
-            string text = T.Status(status);
+            // An outfit is always selected if there is one, so this is the page of new outfits without any.
+            string text = _kind == StatusKind.NoOutfit && State.Outfits.Count > 0 ? T.NothingNew : T.Status(status);
             _status.Set((GlyphOf(_kind), aboutRun && run != null && run.simulated ? T.Simulated(text) : text, status.Tone));
         }
 
@@ -179,7 +181,8 @@ namespace ShiroTools
                 case StatusKind.ReviewWarnings:       return Glyph.Warning;
                 case StatusKind.ActionRequired:
                 case StatusKind.PartialFailure:       return Glyph.Problem;
-                case StatusKind.ConfirmationRequired: return Glyph.Waiting;
+                case StatusKind.ConfirmationRequired:
+                case StatusKind.Pausing:              return Glyph.Waiting;
                 case StatusKind.Building:
                 case StatusKind.Uploading:            return Glyph.Swimming;
                 case StatusKind.Ready:
@@ -331,6 +334,7 @@ namespace ShiroTools
         private void Fit(float width, float height)
         {
             if (width <= 0 || height <= 0) return;
+            EnableInClassList("compact", width < COMPACT);
             EnableInClassList("slim", width < SLIM);
             EnableInClassList("short", height < SHORT);
 

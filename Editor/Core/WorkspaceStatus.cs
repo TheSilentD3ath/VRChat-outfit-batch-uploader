@@ -20,6 +20,7 @@ namespace ShiroTools
         ReviewWarnings,
         ActionRequired,
         ConfirmationRequired,
+        Pausing,          // between two uploads
         Building,
         Uploading,
         PartialFailure,
@@ -88,8 +89,8 @@ namespace ShiroTools
             if (f.RunActive)
             {
                 bool sending = f.Stage == UploadStage.Uploading || f.Stage == UploadStage.Checking;
-                return Make(sending ? StatusKind.Uploading : StatusKind.Building, SharkyPose.Swimming, Tone.Action,
-                    f.ItemNumber, f.ItemTotal);
+                return Make(sending ? StatusKind.Uploading : f.Stage == UploadStage.Queued ? StatusKind.Pausing : StatusKind.Building,
+                    SharkyPose.Swimming, Tone.Action, f.ItemNumber, f.ItemTotal);
             }
             if (f.Checking) return Make(StatusKind.Checking, SharkyPose.LookingClosely, Tone.Action);
 
