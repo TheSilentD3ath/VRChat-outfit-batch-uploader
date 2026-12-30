@@ -42,7 +42,8 @@ namespace ShiroTools.Preview
                 {
                     var c = JsonDocument.Parse(line).RootElement;
                     bool told = Do(c, thread);
-                    answer = new { html = _host.Panel.Html(), told, log = _host.Log.ToArray(), focus = Name(_host.Panel.Focus.focusedElement) };
+                    answer = new { html = _host.Panel.Html(), told, log = _host.Log.ToArray(), focus = Name(_host.Panel.Focus.focusedElement),
+                        planned = Panel.Scheduled.Count(i => i.Of.panel != null) };
                     _host.Log.Clear();
                 }
                 catch (Exception ex) { answer = new { error = ex.ToString() }; }

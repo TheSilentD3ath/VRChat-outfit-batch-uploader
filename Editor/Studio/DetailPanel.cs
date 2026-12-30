@@ -16,6 +16,7 @@ namespace ShiroTools
 {
     internal sealed class DetailPanel : VisualElement
     {
+        private const float ROOM = 180;   // that a problem and what can be done about it need below the tabs
         private readonly StudioView _view;
         private readonly Button _back;
         private readonly Label _title = Kit.Text("", "side__title");
@@ -24,6 +25,7 @@ namespace ShiroTools
         private readonly Label _variant = Kit.Text("", "side__variant");
         private readonly Tick _queued;
         private readonly Live _members = new Live("members");
+        private readonly VisualElement _top;   // name, variants and tabs
         private readonly Dictionary<StudioTab, Button> _tabs = new Dictionary<StudioTab, Button>();
         private readonly ScrollView _scroll = new ScrollView(ScrollViewMode.Vertical) { mouseWheelScrollSize = 48 };
         private readonly Live _content = new Live("side__content");
@@ -45,10 +47,28 @@ namespace ShiroTools
 
             _scroll.Add(_content);
             _scroll.verticalScroller.valueChanged += v => _view.Ui.detailScroll = _scroll.scrollOffset;
-            this.With(_back,
+            _top = Kit.Box("side__top",
                 Kit.Box("side__head", _title,
                     Kit.Box("side__line", Kit.Box("side__crumbs", _avatar, _slash, _variant), _queued)),
-                _members, tabs, _scroll);
+                _members, tabs);
+            this.With(_back, _top, _scroll);
+            RegisterCallback<GeometryChangedEvent>(e => MakeRoom());
+            _top.RegisterCallback<GeometryChangedEvent>(e => MakeRoom());
+        }
+
+        /// <summary>In a low window, or with many variants, the upper part scrolls along instead of leaving no
+        /// room for the rest. It is as high in one place as in the other, so this settles at once.</summary>
+        private void MakeRoom()
+        {
+            float height = layout.height, top = _top.layout.height, back = _back.layout.height > 0 ? _back.layout.yMax : 0;
+            if (!(height > 0 && top > 0)) return;   // not shown, or not laid out yet
+            bool along = height - back - top < ROOM;
+            if (along == (_top.parent != this)) return;
+            _top.KeepRing(() =>
+            {
+                if (along) _scroll.Insert(0, _top);
+                else       Insert(1, _top);
+            });
         }
 
         private Button Tab(StudioTab tab, string text) => _tabs[tab] = Kit.Press(text, "tabs__tab", () =>
@@ -76,7 +96,7 @@ namespace ShiroTools
 
             _back.SetText(T.Back(_view.Ui.reviewing ? T.ReviewBatch : _view.Ui.page == StudioPage.New ? T.PageNew : T.PageOutfits));
             _title.text = o.Group;
-            _avatar.text = S.Avatar;
+            _avatar.text = _avatar.tooltip = S.Avatar;
             _avatar.EnableInClassList("is-alone", !o.IsVariant);
             _slash.Show(o.IsVariant);
             _variant.text = o.VariantName ?? "";
@@ -100,8 +120,9 @@ namespace ShiroTools
             return Kit.Box("members__row", all.Select(x =>
             {
                 var (glyph, text, tone) = Kit.Standing(x, S);
-                return (VisualElement)Kit.Press(x.VariantName ?? T.Original, "chip " + Kit.ToneClass(tone) + (x == o ? " is-on" : ""),
-                    () => _view.Select(x.Name, true), glyph).Named("member-" + x.Name).Tip(text);
+                string variant = x.VariantName ?? T.Original;
+                return (VisualElement)Kit.Press(variant, "chip " + Kit.ToneClass(tone) + (x == o ? " is-on" : ""),
+                    () => _view.Select(x.Name, true), glyph).Named("member-" + x.Name).Tip(variant + "\n" + text);
             }).ToArray());
         }
 
@@ -348,7 +369,7 @@ namespace ShiroTools
             box.Add(Kit.Text(T.VariantsText, "para"));
             foreach (var v in variants)
                 box.Add(Kit.Box("item",
-                    Kit.Press(v.VariantName, "btn btn--link", () => _view.Select(v.Name, true)).Named("variant-" + v.Name),
+                    Kit.Press(v.VariantName, "btn btn--link", () => _view.Select(v.Name, true)).Named("variant-" + v.Name).Tip(v.Name),
                     Kit.Spacer(),
                     Kit.IconPress(Glyph.Close, T.RemoveVariant, "btn btn--quiet btn--icon", () => Do.RemoveVariant(v.Name)).Named("variant-remove-" + v.Name).Enabled(free)));
             var add = new DraftField("variant|" + o.Group, "", T.VariantHint, _view.Ui, text => AddVariant(o.Group, text), false).Enabled(free);

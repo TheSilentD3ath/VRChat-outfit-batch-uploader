@@ -399,6 +399,13 @@ namespace ShiroTools.Preview
                     p.CheckedAlready(p.Outfits[0].Name);
                     p.Ui.selected = p.Outfits[0].Name;
                     break;
+                case "variants":
+                    p.Outfits.Add(new Sample { Name = "Coastal hoodie", Id = Id(1), Queued = true, Active = true, Art = "hoodie" });
+                    foreach (string v in "Winter,Beach,Rain,Autumn leaves,Evening,Sport,Gym with headphones,Bare,Office,Festival,Halloween,Christmas with lights,Spring,Night,Formal,Casual Friday".Split(','))
+                        p.Outfits.Add(new Sample { Name = $"Coastal hoodie ({v})", Variant = v, Base = "Coastal hoodie", Id = Id(10 + p.Outfits.Count), Problems = v.Length % 4 == 0 ? new List<string> { "size" } : new List<string>() });
+                    p.CheckedAlready(p.Outfits.Select(o => o.Name).ToArray());
+                    p.Ui.selected = "Coastal hoodie (Sport)";
+                    break;
                 case "one": p.Outfits.Add(new Sample { Name = "Casual", Id = Id(1), Active = true }); break;
                 case "same-name":
                     p.Outfits.Add(new Sample { Name = "Casual", Id = Id(1), Active = true });

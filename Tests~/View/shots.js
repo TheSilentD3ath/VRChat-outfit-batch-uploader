@@ -54,6 +54,35 @@ const sheets = {
       { scene: 'concept', title: '440 x 420', width: 440, height: 420, lang: 'de' },
       { scene: 'concept', title: 'smallest, 440 x 340', width: 440, height: 340, lang: 'de', light: true },
       { scene: 'no-avatar', title: '440 x 420, empty', width: 440, height: 420, lang: 'de' },
+      { scene: 'concept', title: '1000 x 420, queue', width: 1000, height: 420, queue: true },
+      { scene: 'blocked', title: '440 x 340, details', width: 440, height: 340, detail: true, light: true },
+      { scene: 'concept', title: '700 x 500, help', width: 700, height: 500, adding: true, lang: 'de' },
+    ],
+  ],
+  wide: [
+    1,
+    [
+      { scene: 'many', title: '1900 x 1000', width: 1900, height: 1000, queue: true },
+      { scene: 'many', title: '1900 x 1000, list', width: 1900, height: 1000, list: true, lang: 'de', light: true },
+    ],
+  ],
+  variants: [
+    3,
+    [
+      { scene: 'variants', title: '16 variants', lang: 'de' },
+      { scene: 'variants', title: '16 variants, list', list: true, light: true, tab: 'Details' },
+      { scene: 'variants', title: '16 variants, 440 x 760', width: 440, height: 760, detail: true, lang: 'de' },
+      { scene: 'variants', title: '16 variants, 1000 x 420', width: 1000, height: 420 },
+      {
+        scene: 'variants',
+        title: '16 variants, 700 x 420, further down',
+        width: 700,
+        height: 420,
+        detail: true,
+        light: true,
+        then: v => v.into('check'),
+      },
+      { scene: 'variants', title: '16 variants, 440 x 340', width: 440, height: 340, detail: true, lang: 'de' },
     ],
   ],
   names: [
@@ -106,6 +135,7 @@ const sheets = {
   fs.mkdirSync(folder, { recursive: true });
   const browser = await chromium.launch();
   const wanted = Object.entries({ ...singles, ...sheets }).filter(([name]) => !only || name.includes(only));
+  if (!wanted.length) throw new Error('No picture has a name with "' + only + '".');
   await Promise.all(
     wanted.map(async ([name, what]) => {
       const v = await View.open({ browser }),

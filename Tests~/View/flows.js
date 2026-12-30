@@ -133,7 +133,7 @@ const flows = {
     is(
       'chip signs',
       await v.page.evaluate(() => [...document.querySelectorAll('.chip')].map(c => c.title).join(' | ')),
-      'Check again | 1 warning | Check again',
+      'Original\nCheck again | Winter\n1 warning | Beach\nCheck again',
     );
   },
   async 'unfinished input survives, Escape takes it back'(v) {
@@ -258,6 +258,150 @@ const flows = {
     await v.click('sharky');
     is('a real question in the panel', v.log.join(), 'sdk panel');
   },
+  ...Object.fromEntries(
+    [
+      [1180, 768],
+      [1000, 420],
+      [960, 480],
+      [870, 700],
+      [700, 500],
+      [600, 620],
+      [560, 420],
+      [440, 760],
+      [440, 340],
+    ].map(([width, height]) => [
+      `every text can be read, ${width} x ${height}`,
+      async v => {
+        const cut = [];
+        for (const [scene, o] of [
+          ['concept', { adding: true, tab: 'Details' }],
+          ['concept', { list: true, queue: true, tab: 'Performance' }],
+          ['concept', { list: true, queue: true, tab: 'Performance', lang: 'en' }],
+          ['unknown', { review: true }],
+          ['unknown', { lang: 'en' }],
+          ['blocked', { detail: true, lang: 'en' }],
+          ['concept', { detail: true, tab: 'Details' }],
+          ['heavy', { detail: true, tab: 'Performance' }],
+          ['variants', { detail: true, tab: 'Details', lang: 'en' }],
+          ['many', { review: true }],
+          ['long', {}],
+          ['long', { detail: true, tab: 'Details' }],
+          ['long', { list: true, queue: true }],
+          ['long', { review: true }],
+          ['no-avatar', {}],
+          ['no-folder', {}],
+          ['no-outfits', {}],
+        ]) {
+          await v.start(scene, { width, height, lang: 'de', ...o });
+          cut.push(...(await v.cutOff()).map(text => `${scene} ${Object.values(o).join('+')}: ${text}`));
+        }
+        is('cut off', cut.slice(0, 8), []);
+      },
+    ]),
+  ),
+  ...Object.fromEntries(
+    [
+      [1180, 768],
+      [1000, 420],
+      [870, 560],
+      [700, 500],
+      [440, 760],
+      [440, 340],
+    ].map(([width, height]) => [
+      `the focus is always in sight, ${width} x ${height}`,
+      async v => {
+        const detail = width < 860;
+        const hidden = [];
+        for (const [scene, o] of [
+          ['variants', { detail, tab: 'Details' }],
+          ['blocked', { detail }],
+          ['heavy', { detail, tab: 'Performance' }],
+          ['many', { list: true }],
+          ['concept', { adding: true, queue: true }],
+          ['blocked', { review: true }],
+          ['no-folder', {}],
+        ]) {
+          await v.start(scene, { width, height, lang: 'de', ...o });
+          const stops = [];
+          for (let i = 0; i < 80; i++) {
+            await v.key('Tab', false, 0);
+            const [id, inSight] = await v.page.evaluate(() => {
+              const f = document.querySelector('._focus');
+              const e = f && (f.closest('[data-type=TextField]') || f);
+              if (!e) return ['', false];
+              const r = e.getBoundingClientRect();
+              const shares = [0.05, 0.3, 0.5, 0.7, 0.95];
+              return [e.dataset.id, shares.some(x => shares.some(y => e.contains(document.elementFromPoint(r.x + r.width * x, r.y + r.height * y))))];
+            });
+            if (stops.includes(id)) break;
+            stops.push(id);
+            if (!inSight) hidden.push(`${scene} ${Object.keys(o).join('+')}: ${v.focus}`);
+          }
+          if (stops.length < 6) hidden.push(`${scene}: only ${stops.length} stops`);
+        }
+        is('out of sight', hidden.slice(0, 8), []);
+      },
+    ]),
+  ),
+  async 'another window size keeps the focus, the selection and the input'(v) {
+    const ring = () => v.page.evaluate(() => (document.querySelector('._focus') || { dataset: {} }).dataset.name);
+    const tab = async name => {
+      for (let i = 0; i < 60 && v.focus !== name; i++) await v.key('Tab', false, 0);
+    };
+    await v.start('variants', { width: 1180, height: 1000 });
+    await tab('member-Coastal hoodie (Sport)');
+    is('ring on a variant', await ring(), 'member-Coastal hoodie (Sport)');
+    await v.resize(1180, 600);
+    is('the upper part scrolls along', await v.count('.unity-scroll-view .side__top'), 1);
+    is('ring, low window', await ring(), 'member-Coastal hoodie (Sport)');
+    await v.resize(1180, 1000);
+    is('the upper part stands still again', await v.count('.unity-scroll-view .side__top'), 0);
+    is('ring, high window', await ring(), 'member-Coastal hoodie (Sport)');
+    await v.start('concept', {});
+    await tab('page-Outfits');
+    await v.resize(900, 700);
+    is('ring on a page, two lines', await ring(), 'page-Outfits');
+
+    await v.start('concept', { tab: 'Details' });
+    await v.tile('Mint cardigan');
+    await v.click('search');
+    await v.type('c');
+    await v.click(v.named('id|'));
+    await v.type('x');
+    const state = async () => [
+      await one(v, '[data-name=search]'),
+      await one(v, '.tile__name'),
+      await one(v, '.side__title'),
+      await one(v, '[data-name^="id|"]'),
+      v.focus,
+    ];
+    const before = await state();
+    const listed = 'Coastal hoodie | Cherry jacket | Mint cardigan | Lavender club';
+    is('filtered, selected and typed', before, ['c', listed, 'Mint cardigan', 'avtr_00000006-0000-4000-8000-000000000006x', 'id|Mint cardigan']);
+    for (const [w, h] of [
+      [700, 500],
+      [440, 340],
+      [960, 480],
+      [1180, 768],
+    ])
+      await v.resize(w, h);
+    is('the same at the end', await state(), before);
+  },
+  async 'at rest nothing moves or is planned'(v) {
+    const moved = () => v.page.evaluate(() => getComputedStyle(document.querySelector('.who .sharky')).translate);
+    for (const still of [false, true]) {
+      await v.start('concept', { still });
+      await v.wait(400);
+      const before = v.shown;
+      await v.wait(400);
+      is('nothing planned', v.planned, 0);
+      is('nothing drawn again', v.shown === before, true);
+      await v.tile('Midnight zip', 0);
+      is(still ? 'reduced motion: no hop' : 'a new pose hops once', await moved(), still ? '0px' : '0px -3px');
+      await v.wait(250);
+      is('and rests again', [v.planned, await moved()], [0, 'none']);
+    }
+  },
   async 'language and menus'(v) {
     await v.start('concept');
     await v.click('more');
@@ -276,6 +420,7 @@ const flows = {
   const browser = await require('playwright').chromium.launch(),
     only = process.argv[2];
   const todo = Object.entries(flows).filter(([name]) => !only || name.includes(only));
+  if (!todo.length) throw new Error('No workflow has a name with "' + only + '".');
   const work = async () => {
     for (let next; (next = todo.shift());) {
       const [name, run] = next,

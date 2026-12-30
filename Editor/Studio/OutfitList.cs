@@ -58,12 +58,12 @@ namespace ShiroTools
             _clear = Kit.IconPress(Glyph.Close, T.ClearSearch, "btn btn--quiet btn--icon", ClearSearch).Named("search-clear");
             _searchRow = Kit.Box("search", new Icon(Glyph.Search), Kit.Box("field__row", _search, _hint), _clear).Framing(_search);
 
-            _scroll.Add(_grid);
+            foreach (var part in new[] { _help, _empty, _grid }) _scroll.Add(part);
             _scroll.contentViewport.RegisterCallback<GeometryChangedEvent>(e => Arrange());
             _scroll.verticalScroller.valueChanged += v => Ui.listScroll = _scroll.scrollOffset;
             _grid.RegisterCallback<KeyDownEvent>(OnKey);
 
-            this.With(Kit.Box("title__row", _title, _count, Kit.Spacer(), _layout, _add), _searchRow, _help, _empty, _scroll);
+            this.With(Kit.Box("title__row", _title, _count, Kit.Spacer(), _layout, _add), _searchRow, _scroll);
         }
 
         // ---- Showing ----------------------------------------------------------------------------
@@ -90,20 +90,19 @@ namespace ShiroTools
             _help.Show(Ui.adding && empty == null ? Help(state) : null);
             _empty.Show(empty);
             _empty.Show(empty != null);
-            _scroll.Show(empty == null);
+            _grid.Show(empty == null);
 
             var keys = Ui.asList ? found.Select(o => o.Name).Distinct().ToList() : groups;   // two objects can have the same name
             if (!keys.SequenceEqual(_tiles.Select(t => t.Key)))
             {
                 var old = _tiles.ToDictionary(t => t.Key);
                 _tiles.Clear();
-                _grid.Clear();
-                foreach (string key in keys)
+                foreach (string key in keys) _tiles.Add(old.TryGetValue(key, out var known) ? known : new OutfitTile(_view, key));
+                _grid.KeepRing(() =>
                 {
-                    var tile = old.TryGetValue(key, out var known) ? known : new OutfitTile(_view, key);
-                    _tiles.Add(tile);
-                    _grid.Add(tile);
-                }
+                    _grid.Clear();
+                    _grid.With(_tiles.ToArray());
+                });
             }
 
             EnableInClassList("list--rows", Ui.asList);
@@ -181,6 +180,7 @@ namespace ShiroTools
         {
             Ui.adding = !Ui.adding;
             _view.Render();
+            if (Ui.adding) _scroll.scrollOffset = default;   // it stands above the outfits
         }
 
         private void ToggleLayout()
@@ -316,6 +316,7 @@ namespace ShiroTools
             for (int i = 0; i < TINTS; i++) _art.EnableInClassList("tint--" + i, i == place % TINTS);
 
             _name.text = row ? first.ShortName : Key;
+            _name.tooltip = Key;   // long names are cut off
             _variants.text = row || variants == 0 ? "" : t.Variants(variants);
             _status.Set(members.Select(o => Kit.Standing(o, state)).OrderByDescending(s => Urgency(s.tone)).First());
             _new.Show(members.Any(o => o.IsNew));

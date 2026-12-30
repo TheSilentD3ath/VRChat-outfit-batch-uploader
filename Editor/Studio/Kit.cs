@@ -33,6 +33,30 @@ namespace ShiroTools
             return element;
         }
 
+        /// <summary>Gives the element this class while it is narrower. The width of the window would say little,
+        /// because two sides can share it.</summary>
+        public static T Below<T>(this T element, float width, string name) where T : VisualElement
+        {
+            element.RegisterCallback<GeometryChangedEvent>(e => element.EnableInClassList(name, e.newRect.width < width));
+            return element;
+        }
+
+        /// <summary>For a change that puts something from this element in another place. Unity leaves it the focus,
+        /// but takes the ring, so nobody would see any more where the keyboard is.</summary>
+        public static void KeepRing(this VisualElement element, Action change)
+        {
+            var focused = element.focusController?.focusedElement as VisualElement;
+            bool inside = focused != null && element.Contains(focused);
+            change();
+            if (!inside) return;
+            element.schedule.Execute(() =>   // until then the focus may be on its way to something else
+            {
+                if (element.focusController?.focusedElement != focused) return;
+                focused.Blur();
+                focused.Focus();
+            });
+        }
+
         /// <summary>Adds children. Nulls are skipped, so optional parts can be written inline.</summary>
         public static T With<T>(this T parent, params VisualElement[] children) where T : VisualElement
         {

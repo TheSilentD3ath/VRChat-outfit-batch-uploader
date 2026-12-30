@@ -10,6 +10,9 @@ const path = require('path'),
 const BUILT = process.env.OUTFIT_VIEW,
   DOTNET = process.env.OUTFIT_DOTNET;
 
+// Unity gives up after ten and reports an error.
+const PASSES = 9;
+
 class Program {
   constructor() {
     this.p = spawn(DOTNET, [path.join(BUILT, 'view.dll')], { stdio: ['pipe', 'pipe', 'inherit'] });
@@ -39,10 +42,15 @@ class View {
     return v;
   }
   async start(scene, o = {}) {
-    if (this.page) await this.page.context().close();
-    const context = await this.browser.newContext({ viewport: { width: o.width || 1180, height: o.height || 768 }, deviceScaleFactor: o.scale || 1 });
-    this.page = await context.newPage();
-    await this.page.goto('file://' + path.join(BUILT, 'view.html'));
+    const viewport = { width: o.width || 1180, height: o.height || 768 },
+      scale = o.scale || 1;
+    if (this.page && this.scale === scale) await this.page.setViewportSize(viewport);
+    else {
+      if (this.page) await this.page.context().close();
+      this.scale = scale;
+      this.page = await (await this.browser.newContext({ viewport, deviceScaleFactor: scale })).newPage();
+      await this.page.goto('file://' + path.join(BUILT, 'view.html'));
+    }
     this.shown = null;
     this.log = [];
     await this.do({ do: 'start', scene, ...o });
@@ -51,8 +59,10 @@ class View {
   async do(command) {
     let answer = await this.program.ask(command);
     this.log.push(...answer.log);
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < PASSES; i++) {
+      this.passes = Math.max(this.passes || 0, i);
       this.focus = answer.focus;
+      this.planned = answer.planned; // things the view wants to do later by itself
       if (answer.html === this.shown && !answer.told) return answer;
       this.shown = answer.html;
       const boxes = await this.page.evaluate(html => {
@@ -102,6 +112,12 @@ class View {
     if (!id) throw new Error('There is no tile ' + key);
     return this.do({ do: 'click', id, ms });
   }
+  async resize(width, height) {
+    await this.page.setViewportSize({ width, height });
+    this.shown = null;
+    await this.wait(0);
+    return this.wait(30); // for what the new layout made the view plan
+  }
   key(key, shift = false, ms = 30) {
     return this.do({ do: 'key', key, shift, ms });
   }
@@ -137,6 +153,32 @@ class View {
       s => [...document.querySelectorAll(s)].filter(e => e.getClientRects().length).map(e => e.innerText.replace(/\s+/g, ' ').trim()),
       selector,
     );
+  }
+  /** Texts that cannot be read in full: cut at their own edge, by something around them or by the window. What a
+   *  person types can be scrolled, what is below can be scrolled to, and a long name may stand in its tooltip. */
+  cutOff() {
+    return this.page.evaluate(() => {
+      const found = [],
+        root = document.getElementById('window'),
+        all = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      for (let node = all.nextNode(); node; node = all.nextNode()) {
+        const text = node.textContent.trim(),
+          of = node.parentElement;
+        if (!text || !of.getClientRects().length || of.closest('[data-type=TextField]')) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const t = range.getBoundingClientRect();
+        for (let x = of; x; x = x === root ? null : x.parentElement) {
+          if (x !== root && getComputedStyle(x).overflowX === 'visible') continue;
+          const b = x.getBoundingClientRect(),
+            scrolls = x !== root && x.closest('.unity-scroll-view');
+          const cut = t.right > b.right + 1 || t.left < b.left - 1 || (!scrolls && (t.bottom > b.bottom + 2 || t.top < b.top - 2));
+          if (cut && !(of.closest('[title]') || of).title.includes(text)) found.push(text);
+          if (cut || scrolls) break;
+        }
+      }
+      return [...new Set(found)];
+    });
   }
   async shot(file) {
     await this.page.screenshot({ path: file });

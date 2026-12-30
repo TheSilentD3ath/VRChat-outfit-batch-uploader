@@ -20,7 +20,7 @@ namespace ShiroTools
 {
     internal sealed class StudioView : VisualElement
     {
-        private const float COMPACT = 1080, NARROW = 860, SLIM = 560, SHORT = 560;
+        private const float COMPACT = 1080, FOLDED = 1000, NARROW = 860, PILED = 680, SLIM = 560, SHORT = 560;
 
         public readonly IStudioActions Do;
         public readonly StudioUi Ui;
@@ -55,6 +55,7 @@ namespace ShiroTools
                 .With(_sharky, Kit.Box("who__text", Kit.Text(T.AppName, "who__title"), _status));
 
             _nav = Kit.Box("nav", Tab(StudioPage.Outfits, T.PageOutfits), Tab(StudioPage.New, T.PageNew), Tab(StudioPage.Defaults, T.PageDefaults));
+            _nav.pickingMode = PickingMode.Ignore;   // only its buttons: in the smallest window the menu stands on it
 
             _avatar = Kit.Press("", "btn picker picker--avatar", ChooseAvatar, after: Glyph.Down).Named("avatar");
             _avatar.Insert(0, Kit.Text(T.BaseAvatar + "  /", "picker__lead"));
@@ -78,6 +79,19 @@ namespace ShiroTools
             RegisterCallback<AttachToPanelEvent>(e => e.destinationPanel.visualTree.RegisterCallback<KeyDownEvent>(OnWindowKey, TrickleDown.TrickleDown));
             RegisterCallback<DetachFromPanelEvent>(e => e.originPanel.visualTree.UnregisterCallback<KeyDownEvent>(OnWindowKey, TrickleDown.TrickleDown));
             RegisterCallback<PointerDownEvent>(e => RemoveFromClassList("keys"), TrickleDown.TrickleDown);
+            RegisterCallback<FocusInEvent>(BringIntoView);
+        }
+
+        /// <summary>Unity does not scroll by itself to what the Tab key reaches. After a mouse click nothing may
+        /// move: the button has to be under the pointer still when it is released.</summary>
+        private void BringIntoView(FocusInEvent e)
+        {
+            if (!ClassListContains("keys") || !(e.target is VisualElement focused)) return;
+            schedule.Execute(() =>
+            {
+                for (var around = focused.parent; around != null; around = around.parent)
+                    if (around is ScrollView scroll && scroll.contentContainer.Contains(focused)) scroll.ScrollTo(focused);
+            });
         }
 
         // ---- What is where ----------------------------------------------------------------------
@@ -113,8 +127,9 @@ namespace ShiroTools
 
             ShowStatus();
             foreach (var tab in _tabs) tab.Value.EnableInClassList("is-on", tab.Key == Ui.page);
-            _avatar.SetText(State.HasAvatar ? State.Avatar : T.NoAvatar);
-            _avatar.tooltip = (State.HasAvatar ? State.Avatar + "\n" : "") + T.ChooseAvatar;   // long names are cut off
+            string avatar = State.HasAvatar ? State.Avatar : T.NoAvatar;
+            _avatar.SetText(avatar);
+            _avatar.tooltip = avatar + "\n" + T.ChooseAvatar;   // long names are cut off
             _platform.SetText(T.Platform(State.Platform));
             _notice.Show(State.Notice.Length == 0 ? null : Kit.Box("notice__row " + Kit.ToneClass(State.NoticeTone),
                 new Icon(State.NoticeTone == Tone.Error ? Glyph.Problem : State.NoticeTone == Tone.Warning ? Glyph.Warning :
@@ -200,6 +215,7 @@ namespace ShiroTools
 
         public void Go(StudioPage page)
         {
+            Uncover();
             Ui.page = page;
             Ui.reviewing = false;
             Ui.detailOpen = false;
@@ -216,9 +232,16 @@ namespace ShiroTools
 
         public void OpenChecksOf(string outfit)
         {
+            Uncover();
             Ui.tab = StudioTab.Checks;
             Select(outfit, true);
             _detail.PointToFirstIssue();
+        }
+
+        /// <summary>In a low window the open queue takes the place of the outfits.</summary>
+        private void Uncover()
+        {
+            if (ClassListContains("short")) Ui.queueOpen = false;
         }
 
         public void FocusDetail() => _detail.FocusTab();
@@ -344,14 +367,21 @@ namespace ShiroTools
         {
             if (width <= 0 || height <= 0) return;
             EnableInClassList("compact", width < COMPACT);
+            EnableInClassList("piled", width < PILED);
             EnableInClassList("slim", width < SLIM);
             EnableInClassList("short", height < SHORT);
+
+            bool folded = width < FOLDED;
+            if (folded != ClassListContains("folded"))
+            {
+                EnableInClassList("folded", folded);
+                _nav.KeepRing(() => _header.Insert(folded ? 2 : 1, _nav));   // the pages get a line of their own, so there is room for the avatar's name
+            }
 
             bool narrow = width < NARROW;
             if (narrow == _narrow) return;
             _narrow = narrow;
             EnableInClassList("narrow", narrow);
-            _header.Insert(narrow ? 2 : 1, _nav);   // narrow: the pages get a line of their own below
             Render();
         }
     }

@@ -402,6 +402,7 @@
 .tile__art.has-picture .tile__hanger { display: none; }
 
 .tile--card .tile__text { padding: 12px 6px 8px 6px; }
+.tile--card .tag__text  { white-space: normal; }
 
 .tile__name {
     font-size: 16px;
@@ -559,6 +560,7 @@
 
 .welcome__actions       { flex-direction: row; flex-wrap: wrap; justify-content: center; margin-top: 20px; }
 .welcome__actions > .btn { margin: 4px; }
+.help, .empty           { margin-right: 14px; }   /* the scroll bar */
 .help > .block          { margin-bottom: 16px; }
 
 /* ---- The selected outfit ------------------------------------- */
@@ -569,14 +571,14 @@
     max-width: 460px;
     flex-shrink: 0;
     margin-left: 24px;
-    padding: 20px 0 0 0;
     border-width: 1px;
     border-radius: 12px;
     border-color: var(--line);
     background-color: var(--surface);
 }
 
-.side__back { align-self: flex-start; margin: 0 0 8px 12px; display: none; }
+.side__back { align-self: flex-start; margin: 12px 0 0 12px; display: none; }
+.side__top  { flex-shrink: 0; padding-top: 20px; }
 .side__head { flex-shrink: 0; padding: 0 20px 0 24px; }
 
 .side__title         { font-size: 22px; -unity-font-style: bold; white-space: normal; }
@@ -618,10 +620,10 @@
 }
 
 .tabs__tab {
-    flex-shrink: 1;
+    flex-shrink: 0;
     height: 40px;
     justify-content: center;
-    margin: 0 24px -1px -4px;
+    margin: 0 16px -1px -4px;
     padding: 0 4px;
     border-width: 2px;
     border-radius: 6px;
@@ -729,9 +731,9 @@
 
 .row                  { flex-direction: row; flex-wrap: wrap; align-items: center; margin: 4px 0 0 -4px; }
 .row > .btn           { margin: 4px; }
-.row--field           { flex-wrap: nowrap; align-items: flex-start; margin-left: 0; }
-.row--field > .field  { flex-grow: 1; flex-shrink: 1; min-width: 0; }
-.row--field > .btn    { margin: 0 0 0 8px; }
+.row--field           { align-items: flex-start; margin: 4px -8px 0 0; }
+.row--field > .field  { flex-grow: 1; flex-shrink: 1; flex-basis: 200px; min-width: 0; margin: 0 8px 8px 0; }
+.row--field > .btn    { margin: 0 8px 0 0; }
 .row__label   { margin: 0 8px 0 4px; }
 .field__note          { margin-top: 8px; }
 
@@ -787,7 +789,7 @@
 }
 
 .line__row    { flex-direction: row; align-items: center; min-height: 40px; }
-.line__main   { flex-direction: row; align-items: center; flex-grow: 1; flex-shrink: 1; min-width: 0; }
+.line__main   { flex-direction: row; align-items: center; flex-grow: 1; flex-shrink: 1; min-width: 0; max-width: 1000px; }   /* name and status stay close */
 .line__name   { flex-grow: 1; flex-shrink: 1; flex-basis: 0; justify-content: flex-start; min-width: 0; margin-right: 0; font-size: 14px; }
 .line__facts  { flex-direction: row; align-items: center; flex-shrink: 0; margin-left: 12px; }
 .line__status { width: 180px; }
@@ -800,6 +802,16 @@
 .line__why    { flex-grow: 1; flex-shrink: 1; white-space: normal; color: var(--muted); }
 
 .review .page { padding-right: 14px; }
+
+/* Not enough room for columns: the facts stand below the name. */
+.tight .line           { padding: 6px 0; }
+.tight .line__main     { flex-direction: column; align-items: stretch; }
+.tight .line__name     { flex-grow: 0; flex-basis: auto; }
+.tight .line__facts    { flex-wrap: wrap; margin-left: 0; }
+.tight .line__status,
+.tight .line__note,
+.tight .line__kind     { width: auto; margin: 0 16px 0 0; }
+.tight .line__below    { padding-top: 4px; }
 
 /* ---- Scroll bars: thin, on top of the content ------------------ */
 
@@ -819,6 +831,9 @@
 .unity-scroller--vertical > .unity-scroller__high-button { display: none; }
 
 .unity-scroller--vertical > .unity-scroller__slider { width: 8px; margin: 2px 0; }
+
+/* Otherwise the handle stretches its own track, and its size only settles step by step. */
+.unity-scroller--vertical .unity-base-slider__input { flex-basis: 0; }
 
 .unity-scroller--vertical .unity-base-slider__dragger {
     width: 6px;
@@ -840,29 +855,40 @@
 .compact .tools > .btn    { margin-left: 8px; }
 .compact .picker__lead    { display: none; }
 
+/* ---- The pages get a line of their own --------------------------- */
+
+.folded .header       { flex-wrap: wrap; height: auto; padding: 8px 28px 0 16px; }
+.folded .who__text    { width: 200px; }
+.folded .nav          { width: 100%; height: 40px; margin: 4px 0 0 0; }
+.folded .nav__tab     { margin: 0 8px 0 0; padding: 0 10px; }
+.folded .tools        { flex-grow: 1; flex-basis: 0; }
+
 /* ---- Narrow window: one side at a time -------------------------- */
 
-.narrow .header       { flex-wrap: wrap; height: auto; padding: 8px 16px 0 12px; }
-.narrow .who__text    { width: 200px; }
-.narrow .nav          { width: 100%; height: 40px; margin: 4px 0 0 0; }
-.narrow .nav__tab     { margin: 0 8px 0 0; padding: 0 8px; }
-.narrow .tools        { flex-grow: 1; flex-basis: 0; }
+.narrow .header       { padding: 8px 16px 0 12px; }
+.narrow .nav__tab     { padding: 0 8px; }
 .narrow .body         { padding: 16px; }
 .narrow .notice__row  { padding-left: 16px; }
-.narrow .side         { width: 100%; min-width: 0; max-width: none; margin: 0; padding-top: 8px; }
-.narrow .side__back   { display: flex; }
+.narrow .side         { width: 100%; min-width: 0; max-width: none; margin: 0; }
+.narrow .side__back   { display: flex; margin-top: 8px; }
+.narrow .side__top    { padding-top: 8px; }
 .narrow .batch        { padding: 8px 16px; }
 .narrow .drawer .page { padding: 12px 16px; }
 
-.slim .sharky         { width: 74px; height: 40px; margin-right: 8px; }
+/* ---- Avatar and platform get a line of their own, too ------------ */
+
+.piled .who > .sharky   { width: 74px; height: 40px; margin-right: 8px; }
+.piled .who__text       { width: auto; }
+.piled .who__title      { font-size: 16px; }
+.piled .tools           { width: 100%; flex-basis: auto; justify-content: flex-start; margin-top: 4px; }
+.piled .tools > .btn    { margin: 0 8px 0 0; }
+.piled .tools > .btn--icon { margin: 0; }
+.piled .picker--avatar  { flex-grow: 1; justify-content: flex-start; max-width: 360px; }
+.piled .picker--avatar > .btn__text { flex-grow: 1; }
+
+/* ---- As narrow as a docked Inspector ------------------------------ */
+
 .slim .sharky--large  { width: 144px; height: 78px; }
-.slim .who__text      { width: auto; }
-.slim .who__title     { font-size: 16px; }
-.slim .tools          { width: 100%; flex-basis: auto; justify-content: flex-start; margin-top: 4px; }
-.slim .tools > .btn   { margin: 0 8px 0 0; }
-.slim .tools > .btn--icon { margin: 0; }
-.slim .picker--avatar { flex-grow: 1; justify-content: flex-start; max-width: none; }
-.slim .picker--avatar > .btn__text { flex-grow: 1; }
 .slim .nav__tab       { padding: 0 4px; }
 .slim .nav__tab .btn__text { font-size: 14px; }
 .slim .body           { padding: 12px; }
@@ -877,14 +903,6 @@
 .slim .batch__why     { margin: 8px 0 0 0; }
 .slim .batch__actions { width: 100%; margin-top: 8px; }
 .slim .batch__actions > .btn { flex-grow: 1; flex-shrink: 1; margin: 0 4px; }
-.slim .line           { padding: 6px 0; }
-.slim .line__main     { flex-direction: column; align-items: stretch; }
-.slim .line__name     { flex-grow: 0; flex-basis: auto; }
-.slim .line__facts    { flex-wrap: wrap; margin-left: 0; }
-.slim .line__status,
-.slim .line__note,
-.slim .line__kind     { width: auto; margin: 0 16px 0 0; }
-.slim .line__below    { padding-top: 4px; }
 .slim .drawer .page   { padding: 12px; }
 
 /* ---- Low window: the batch bar stays in reach -------------------- */
@@ -895,7 +913,8 @@
 .short .who__status .tag__text { white-space: nowrap; }
 .short .body           { padding-top: 12px; padding-bottom: 12px; }
 .short .title__row     { margin-bottom: 8px; }
-.short .side           { padding-top: 12px; }
+.short .side__top      { padding-top: 12px; }
+.short.narrow .side__top { padding-top: 0; }
 .short .side__title    { font-size: 18px; }
 .short .members__row   { padding-top: 6px; }
 .short .tabs           { margin-top: 4px; }
@@ -909,24 +928,29 @@
 .short .list > .title__row > .btn--primary { width: 36px; padding: 0; }
 .short .list > .title__row > .btn--primary > .btn__before { margin-right: 0; }
 .short .search         { margin: 0 88px 8px 0; }
+/* One thing at a time: the open queue takes the place of the outfits. */
+.short.queue-open > .body   { display: none; }
+.short.queue-open > .drawer { flex-grow: 1; flex-shrink: 1; max-height: none; border-top-width: 0; }
 .short .batch          { min-height: 52px; padding-top: 6px; padding-bottom: 6px; }
 .short .batch__bar     { margin-top: 4px; }
 .short .sharky--large  { width: 96px; height: 52px; margin-bottom: 12px; }
 .short .welcome        { padding: 12px 0; }
-.short.narrow .header  { height: auto; padding-top: 4px; }
-.short.narrow .nav     { height: 34px; margin-top: 0; }
+.short.folded .header  { height: auto; padding-top: 4px; }
+.short.folded .nav     { height: 34px; margin-top: 0; }
 
 /* Small in both directions: Sharky, avatar and platform share the first line, the pages and the menu the second. */
-.short.slim .sharky            { width: 56px; height: 30px; margin-right: 6px; }
-.short.slim .who               { flex-shrink: 1; min-width: 0; max-width: 45%; padding: 2px 4px; }
-.short.slim .who__text         { flex-shrink: 1; min-width: 0; }
-.short.slim .who__title        { display: none; }
-.short.slim .tools             { width: auto; flex-basis: 0; margin: 0 0 0 4px; }
-.short.slim .tools > .btn      { padding: 0 8px; margin: 0 0 0 6px; }
-.short.slim .tools > .btn--icon { position: absolute; top: 40px; right: 0; padding: 0; min-height: 32px; }
+.short.piled .who > .sharky     { width: 56px; height: 30px; margin-right: 6px; }
+.short.piled .who               { flex-shrink: 1; min-width: 0; max-width: 45%; padding: 2px 4px; }
+.short.piled .who__text         { flex-shrink: 1; min-width: 0; }
+.short.piled .who__title        { display: none; }
+.short.piled .who__status .tag__text { white-space: normal; }
+.short.piled .tools             { width: auto; flex-basis: 0; justify-content: flex-end; margin: 0 0 0 4px; }
+.short.piled .tools > .btn      { padding: 0 8px; margin: 0 0 0 6px; }
+.short.piled .tools > .btn--icon { position: absolute; top: 40px; right: 0; padding: 0; min-height: 32px; }
 .short.slim .batch__text       { display: none; }
 .short.slim .batch__actions    { margin-top: 4px; }
 
 /* ---- Reduced motion ----------------------------------------------- */
 
 .still .btn, .still .sharky { transition-duration: 0s; }
+.still .sharky--hop { translate: 0 0; }

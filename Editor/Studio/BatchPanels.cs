@@ -129,6 +129,8 @@ namespace ShiroTools
     /// <summary>What is queued, being uploaded or done, one line per upload.</summary>
     internal sealed class QueuePanel : VisualElement
     {
+        public const float ROWS = 620;   // narrower than this, the facts stand below the name
+
         private readonly StudioView _view;
         private readonly Live _content = new Live();
         private readonly ScrollView _scroll = new ScrollView(ScrollViewMode.Vertical) { mouseWheelScrollSize = 48 };
@@ -140,13 +142,14 @@ namespace ShiroTools
         {
             _view = view;
             _scroll.Add(_content);
-            this.Class("drawer").With(_scroll);
+            this.Class("drawer").Below(ROWS, "tight").With(_scroll);
         }
 
         public void Render()
         {
             bool open = _view.Ui.queueOpen && (S.Run != null || S.Queue.Count > 0);
             this.Show(open);
+            _view.EnableInClassList("queue-open", open);
             if (open) _content.Show(S.Run != null ? Run(S.Run) : Queue());
         }
 
@@ -211,8 +214,8 @@ namespace ShiroTools
         }
 
         private static VisualElement Name(StudioView view, string outfit) => view.State.Find(outfit) == null
-            ? (VisualElement)Kit.Text(outfit, "line__name")
-            : Kit.Press(outfit, "btn btn--link line__name", () => view.OpenChecksOf(outfit)).Named("open-" + outfit);
+            ? (VisualElement)Kit.Text(outfit, "line__name").Tip(outfit)
+            : Kit.Press(outfit, "btn btn--link line__name", () => view.OpenChecksOf(outfit)).Named("open-" + outfit).Tip(outfit);
     }
 
     /// <summary>The queue before a start, sorted by what still needs attention.</summary>
@@ -229,7 +232,7 @@ namespace ShiroTools
             _view = view;
             var scroll = new ScrollView(ScrollViewMode.Vertical) { mouseWheelScrollSize = 48 };
             scroll.Add(_content);
-            this.Class("review").With(
+            this.Class("review").Below(QueuePanel.ROWS, "tight").With(
                 Kit.Box("title__row",
                     Kit.IconPress(Glyph.Left, T.Back(T.PageOutfits), "btn btn--icon title__back", () => view.SetReviewing(false)).Named("review-back"),
                     Kit.Text(T.ReviewBatch, "title")),

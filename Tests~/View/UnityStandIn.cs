@@ -221,6 +221,7 @@ namespace UnityEngine.UIElements
         protected virtual VisualElement Content => this;
         internal bool EnabledHere { get { for (var e = this; e != null; e = e.Up) if (!e.enabledSelf) return false; return true; } }
         internal bool HiddenByStyle;   // display: none from the style sheet, as resolvedStyle would tell
+        internal bool LostRing;        // moved to another place: may still have the focus, but no longer looks like it
         internal bool Displayed { get { for (var e = this; e != null; e = e.Up) if (e.style.display == DisplayStyle.None || e.HiddenByStyle) return false; return true; } }
         public bool canGrabFocus => CanGrabFocus;
         internal bool CanGrabFocus => focusable && EnabledHere && style.display != DisplayStyle.None && !HiddenByStyle;
@@ -250,6 +251,7 @@ namespace UnityEngine.UIElements
             if (index > Content.Kids.Count) throw new ArgumentOutOfRangeException("Index out of range: " + index);
             Content.Kids.Insert(index, child);
             child.Up = Content;
+            foreach (var e in child.All()) e.LostRing = true;
             if (panel is Panel p)
                 foreach (var e in child.All().Where(e => e.Listens<AttachToPanelEvent>()).ToList()) p.Now(new AttachToPanelEvent { target = e, destinationPanel = p });
         }
@@ -299,6 +301,8 @@ namespace UnityEngine.UIElements
 
         /// <summary>What the element does by itself at the end, if nobody stopped the event before.</summary>
         internal virtual void AfterCallbacks(EventBase e) { }
+
+        public void Blur() => focusController?.Leave(this);
 
         public void Focus()
         {
@@ -539,7 +543,8 @@ namespace UnityEngine.UIElements
             if (to != null)   _panel.Send(new FocusEvent { target = to });
         }
 
-        internal void Settle(VisualElement on) { _changes--; _now = on; if (_changes == 0) _pending = null; }
+        internal void Leave(VisualElement e) { if ((_changes > 0 ? _pending : focusedElement) == e) Switch(null); }
+        internal void Settle(VisualElement on) { _changes--; _now = on; if (_changes == 0) _pending = null; if (on != null) on.LostRing = false; }
         internal void ForgetIfInside(VisualElement removed) { }   // focusedElement no longer returns it; coming back restores it
 
         internal void LoseFocusNow()
@@ -707,7 +712,7 @@ namespace UnityEngine.UIElements
             if (e.style.backgroundImage.Texture != null) css.Append("background-image:url(&quot;" + e.style.backgroundImage.Texture.Url + "&quot;);");
             string classes = string.Join(" ", e.GetClasses());
             if (!e.EnabledHere) classes += " _disabled" + (e.enabledSelf || !(e.Up?.EnabledHere ?? true) ? "" : " unity-disabled");
-            if (Focus.focusedElement is VisualElement f && (f == e || f is TextField && f.Contains(e) && e is TextElement)) classes += " _focus";
+            if (Focus.focusedElement is VisualElement f && !f.LostRing && (f == e || f is TextField && f.Contains(e) && e is TextElement)) classes += " _focus";
             bool text = e is TextElement && e.Kids.Count == 0;
             to.Append($"<v- data-id=\"{e.Id}\" data-type=\"{e.GetType().Name}\" class=\"{(text ? "_text " : "")}{classes}\"");
             if (!string.IsNullOrEmpty(e.name)) to.Append($" data-name=\"{Escape(e.name)}\"");
