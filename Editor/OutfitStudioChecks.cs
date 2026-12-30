@@ -276,10 +276,13 @@ namespace ShiroTools
         [NonSerialized] private readonly Dictionary<string, List<CheckResult>> _ownResults = new Dictionary<string, List<CheckResult>>();
         [NonSerialized] private List<CheckResult> _ownAvatarResults = new List<CheckResult>();
         [NonSerialized] private readonly HashSet<string> _ownDue = new HashSet<string>();
+        [NonSerialized] private bool _allOwnDue = true;
 
+        /// <summary>For every outfit. Which ones there are is looked up when the checks run: this is also called
+        /// while the list is being rebuilt.</summary>
         private void OwnChecksDue()
         {
-            _ownDue.UnionWith(_outfits.Where(o => o != null && o.Name != null).Select(o => o.Name));
+            _allOwnDue = true;
             MarkBudgetsDirty();
             _studioStale = true;
         }
@@ -296,14 +299,19 @@ namespace ShiroTools
         /// is up. The rest follows with the next refresh and shows its last result until then.</summary>
         private void RunOwnChecks()
         {
-            if (_ownDue.Count == 0) return;
-            if (_budgetDirty) RecomputeBudgetsNow();
-            _ownAvatarResults = CheckAvatar(_texts);
+            if (_allOwnDue)
+            {
+                _allOwnDue = false;
+                _ownDue.Clear();
+                _ownDue.UnionWith(_outfits.Where(o => o.Go != null).Select(o => o.Name));
+                RecomputeBudgetsNow();
+                _ownAvatarResults = CheckAvatar(_texts);
+            }
 
             double until = EditorApplication.timeSinceStartup + 0.015;
             foreach (var o in _outfits.OrderBy(o => o.Name == _studioUi.selected ? 0 : _ownResults.ContainsKey(o.Name) ? 2 : 1).ToList())
             {
-                if (o.Go == null || !_ownDue.Contains(o.Name)) continue;
+                if (!_ownDue.Contains(o.Name) || o.Go == null) continue;
                 if (_ownResults.ContainsKey(o.Name) && EditorApplication.timeSinceStartup > until)
                 {
                     _studioStale = true;
@@ -312,7 +320,6 @@ namespace ShiroTools
                 _ownResults[o.Name] = CheckOutfit(o, _texts);
                 _ownDue.Remove(o.Name);
             }
-            _ownDue.Clear();   // whatever is left is no longer in the list
         }
     }
 }
