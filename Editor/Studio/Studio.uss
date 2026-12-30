@@ -112,7 +112,7 @@
     color: var(--text);
     background-color: var(--raised);
     transition-property: background-color;
-    transition-duration: 120ms;
+    transition-duration: 150ms;
 }
 
 .btn:hover  { background-color: var(--hover); }
@@ -446,8 +446,8 @@
     background-color: var(--track);
 }
 
-.bar__fill               { height: 100%; border-radius: 4px; background-color: var(--action); }
-.bar--unknown .bar__fill { opacity: 0.45; }
+.bar__fill               { height: 100%; border-radius: 4px; color: var(--action); background-color: var(--action); }
+.bar--unknown .bar__fill { background-color: transparent; }
 
 .tile__bar { position: absolute; left: 8px; right: 8px; bottom: 5px; height: 4px; border-radius: 2px; }
 

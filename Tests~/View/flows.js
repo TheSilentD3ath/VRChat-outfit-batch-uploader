@@ -254,6 +254,7 @@ const flows = {
     await v.click('start', 200);
     is('Sharky waits', await one(v, '.who__status'), 'Simulation: Confirmation required');
     is('explained', await one(v, '.drawer .block__text'), /asks whether you own the rights/);
+    is('no value: dashes, not a full bar', await v.count('.tile__bar.bar--unknown .bar__fill > svg'), 1);
     await v.do({ do: 'question', on: true });
     await v.click('sharky');
     is('a real question in the panel', v.log.join(), 'sdk panel');

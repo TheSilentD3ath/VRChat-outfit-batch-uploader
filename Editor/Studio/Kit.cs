@@ -291,7 +291,7 @@ namespace ShiroTools
     }
 
     /// <summary>A bar that fills from the left. What it stands for is always written next to it. Below 0 the
-    /// share is unknown: the whole bar is lit faintly instead of pretending an amount.</summary>
+    /// share is unknown.</summary>
     internal sealed class Bar : VisualElement, IShowsMore
     {
         private readonly VisualElement _fill = Kit.Box("bar__fill");
@@ -303,14 +303,37 @@ namespace ShiroTools
         {
             this.Class("bar " + classes).With(_fill);
             pickingMode = PickingMode.Ignore;
+            _fill.generateVisualContent += DrawDashes;
         }
 
         public Bar Set(double share)
         {
-            EnableInClassList("bar--unknown", share < 0);
-            _share = share < 0 ? 1 : Mathf.Clamp01((float)share);
-            _fill.style.width = Length.Percent(_share * 100);
+            bool unknown = share < 0;
+            EnableInClassList("bar--unknown", unknown);
+            _share = unknown ? -1 : Mathf.Clamp01((float)share);
+            _fill.style.width = Length.Percent(unknown ? 100 : _share * 100);
+            _fill.MarkDirtyRepaint();
             return this;
+        }
+
+        /// <summary>Without a value, dashes over the whole length. A full bar would look like 100 %.</summary>
+        private void DrawDashes(MeshGenerationContext context)
+        {
+            if (_share >= 0) return;
+            var area = _fill.contentRect;
+            var p = context.painter2D;
+            p.fillColor = _fill.resolvedStyle.color;
+            p.BeginPath();
+            for (float x = area.xMin; x < area.xMax; x += 12)
+            {
+                float end = Mathf.Min(x + 6, area.xMax);
+                p.MoveTo(new Vector2(x, area.yMin));
+                p.LineTo(new Vector2(end, area.yMin));
+                p.LineTo(new Vector2(end, area.yMax));
+                p.LineTo(new Vector2(x, area.yMax));
+                p.ClosePath();
+            }
+            p.Fill(FillRule.NonZero);
         }
     }
 
