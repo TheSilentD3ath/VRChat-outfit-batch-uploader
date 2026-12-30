@@ -171,8 +171,9 @@ namespace ShiroTools
                 Kit.Text(run.active ? T.Progress : T.ResultTitle(run), "section__title"),
                 run.simulated ? Kit.Text(T.Simulation, "pill pill--action") : null,
                 Kit.Spacer(),
-                again.Count > 0 && run.simulated
-                    ? Kit.Press(T.Retry(again.Count), "btn", () => _view.Do.Simulate(again, SimulatedEnding.AllSucceed)).Named("retry").Enabled(!S.Busy) : null));
+                again.Count == 0 ? null
+                    : run.simulated ? Kit.Press(T.Retry(again.Count), "btn", () => _view.Do.Simulate(again, SimulatedEnding.AllSucceed)).Named("retry").Enabled(!S.Busy)
+                    : Kit.Press(T.RetryForReal, "btn", () => _view.Do.OpenClassicView(null)).Named("retry-for-real")));
 
             if (S.QuestionInPanel)
                 box.Add(Kit.Block(Tone.Warning, Glyph.Waiting, T.Status(new WorkspaceStatus { Kind = StatusKind.ConfirmationRequired }), T.QuestionInPanel,

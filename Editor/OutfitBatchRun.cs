@@ -42,7 +42,7 @@ namespace ShiroTools
         private bool IsBatchRunning => _run != null && _run.active;
 
         /// <summary>Something is under way that a second action would disturb.</summary>
-        private bool IsBusy => IsBatchRunning || _isExpressBusy || _isConnecting;
+        private bool IsBusy => IsBatchRunning || _isExpressBusy || _isConnecting || IsChecking;
 
         // ============================================================
         //  Starting
@@ -208,11 +208,17 @@ namespace ShiroTools
         /// that finished just before.</summary>
         private void PickUpRunAfterReload()
         {
-            if (_workingOnRun) return;   // OnEnable also fires when the window is docked; nothing was interrupted
+            // OnEnable also fires when the window is docked. Then nothing was interrupted.
+            if (_workingOnRun || IsBatchRunning && _run.simulated) return;
             _run = LoadRun();
             if (_run == null) return;
 
-            if (_run.active && _run.simulated) { _run = null; SaveRun(); return; }
+            if (_run.simulated)
+            {
+                // Its code is gone, and only the new view knows what to do with its result.
+                if (_run.active || !_studioOpen) { _run = null; SaveRun(); }
+                return;
+            }
             if (_run.active)
             {
                 _run.RecoverAfterReload();
@@ -249,7 +255,8 @@ namespace ShiroTools
         private void CancelRun()
         {
             if (!IsBatchRunning) return;
-            if (_workingOnRun)
+            if (_run.simulated) _simulation?.Cancel();
+            else if (_workingOnRun)
             {
                 SetStatus("Cancelling…", MessageType.Info);
                 _cts?.Cancel();                           // the runner ends the run once the SDK has let go
@@ -300,9 +307,9 @@ namespace ShiroTools
 
             _run.announced = true;
             SaveRun();
-            SetStatus(SummaryText(_run), _run.AllConfirmed ? MessageType.Info : MessageType.Warning);
-            if (!_run.AllConfirmed) Debug.LogWarning("[OutfitBatchUploader] " + SummaryText(_run));
-            if (_run.AllConfirmed && !_run.simulated) PlayConfirmSound();
+            SetStatus(SummaryText(_run), _run.AllConfirmed ? MessageType.Info : MessageType.Warning, alsoInStudio: false);
+            if (_run.AllConfirmed) PlayConfirmSound();
+            else                   Debug.LogWarning("[OutfitBatchUploader] " + SummaryText(_run));
             FlashTaskbar();
             Repaint();
         }
@@ -579,7 +586,7 @@ namespace ShiroTools
             return false;
         }
 
-        // ---- Blendshapes as they were before the run ----
+        // ---- Blendshapes as they were before a run or a check ----
         [Serializable]
         private class BlendShapeSnapshot
         {
@@ -610,7 +617,7 @@ namespace ShiroTools
             try { snap = JsonUtility.FromJson<BlendShapeSnapshot>(json); } catch { }
             if (snap == null || snap.names == null || snap.weights == null || snap.names.Count != snap.weights.Count) return;
 
-            Undo.RecordObject(_skinRenderer, "Restore blendshapes after batch");
+            Undo.RecordObject(_skinRenderer, "Restore blendshapes");
             var mesh = _skinRenderer.sharedMesh;
             for (int i = 0; i < snap.names.Count; i++)
             {

@@ -201,8 +201,11 @@ namespace ShiroTools
                 "Its item selection and saved Blueprint ID are forgotten here. " +
                 "The avatar on VRChat is not deleted.",
                 "Remove", "Cancel");
-            if (!ok) return;
+            if (ok) ForgetVariant(variant);
+        }
 
+        private void ForgetVariant(OutfitEntry variant)
+        {
             OutfitProjectData.RemoveOutfit(_avatarRoot.name, variant.Name);
             if (_activatedName == variant.Name) _activatedName = null;
             RebuildOutfitList();

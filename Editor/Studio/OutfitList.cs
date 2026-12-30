@@ -92,7 +92,7 @@ namespace ShiroTools
             _empty.Show(empty != null);
             _scroll.Show(empty == null);
 
-            var keys = Ui.asList ? found.Select(o => o.Name).ToList() : groups;
+            var keys = Ui.asList ? found.Select(o => o.Name).Distinct().ToList() : groups;   // two objects can have the same name
             if (!keys.SequenceEqual(_tiles.Select(t => t.Key)))
             {
                 var old = _tiles.ToDictionary(t => t.Key);
@@ -145,7 +145,7 @@ namespace ShiroTools
                 return Welcome(SharkyPose.Curious, T.PickAvatarTitle, T.PickAvatarText,
                     state.Avatars.Select((a, i) => (VisualElement)Kit.Press(a.name, "btn", () => _view.Do.SelectAvatar(a.id)).Named("empty-" + i)).ToArray());
             if (!state.HasFolder)
-                return Welcome(SharkyPose.Curious, T.NoFolderTitle(state.FolderName), T.NoFolderText,
+                return Welcome(SharkyPose.Curious, T.NoFolderTitle(state.FolderName), T.NoFolderText(state.ItemsFolderName),
                     Kit.Press(T.CreateFolder(state.FolderName), "btn btn--primary", _view.Do.CreateFolder, Glyph.Plus).Named("empty-1"));
             if (state.Outfits.Count == 0)
                 return Welcome(SharkyPose.Curious, T.NoOutfitsTitle, T.HowToAdd(state.FolderName),

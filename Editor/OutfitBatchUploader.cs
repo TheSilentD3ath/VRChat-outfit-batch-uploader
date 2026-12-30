@@ -93,9 +93,11 @@ namespace ShiroTools
             _versionMode       = EditorPrefs.GetInt(PREFS_VERSION_MODE, 0);
             _motionBlur        = EditorPrefs.GetBool(PREFS_MOTION_BLUR, true);
             InitOnboardingState();
+            LoadStudioPrefs();
             ScanScene();
             EditorSceneManager.sceneOpened += OnSceneOpened;
             EditorApplication.hierarchyChanged += OnHierarchyChangedInvalidate;
+            WatchForEdits(_studioOpen);
 
             // A platform switch or script reload may have interrupted a batch, or come right after its end.
             PickUpRunAfterReload();
@@ -111,6 +113,8 @@ namespace ShiroTools
             EditorApplication.update -= HandleResumeExpress;
             EditorApplication.update -= ResumeRunTick;
             EditorApplication.update -= AnnounceRunWhenReady;
+            WatchForEdits(false);
+            DropPictures();
             StopVramPump();
             StopScrollAnim();
             DisposeStyles();
@@ -122,6 +126,7 @@ namespace ShiroTools
         /// or being able to stop it, so it ends here. What was uploaded stays recorded.</summary>
         private void OnDestroy()
         {
+            _checksWanted?.Cancel();
             CancelRun();
         }
 
@@ -131,6 +136,7 @@ namespace ShiroTools
             _items = null;
             ClearVramCache();
             MarkBudgetsDirty();
+            _hierarchyChanged = true;
             if (OnboardingCardVisible) RefreshForOnboarding();
         }
 
@@ -231,6 +237,7 @@ namespace ShiroTools
             ResetFaceEmoUiState();
             ResetNewSetupUiState();
             ResetVariantUiState();
+            ResetStudioForAvatar();
             ClearVramCache();
             MarkBudgetsDirty();
         }
@@ -256,6 +263,7 @@ namespace ShiroTools
 
             _outfitsParent = null;
             _outfits.Clear();
+            OwnChecksDue();
 
             if (_avatarRoot == null) return;
 
@@ -275,7 +283,7 @@ namespace ShiroTools
                     Go             = child.gameObject,
                     Name           = child.gameObject.name,
                     Data           = data,
-                    BlueprintId    = data.blueprintId,
+                    BlueprintId    = (data.blueprintId ?? "").Trim(),
                     IncludeInBatch = data.includeInBatch,
                     BuildWindows   = data.buildWindows,
                     BuildAndroid   = data.buildAndroid,
@@ -296,7 +304,7 @@ namespace ShiroTools
                         BaseName       = entry.Name,
                         VariantName    = vd.variantName,
                         Data           = vd,
-                        BlueprintId    = vd.blueprintId ?? "",
+                        BlueprintId    = (vd.blueprintId ?? "").Trim(),
                         IncludeInBatch = vd.includeInBatch,
                         BuildWindows   = entry.BuildWindows,
                         BuildAndroid   = entry.BuildAndroid,
@@ -366,6 +374,7 @@ namespace ShiroTools
         // ============================================================
         private void OnGUI()
         {
+            if (_studioOpen) return;   // the new view covers the window, see OutfitStudioHost.cs
             InitStyles();
 
             if (Event.current.type == EventType.Repaint)
@@ -381,6 +390,10 @@ namespace ShiroTools
             {
                 GUILayout.Label("VRC Outfit Batch Uploader", _headerStyle);
                 GUILayout.FlexibleSpace();
+                if (GUILayout.Button(new GUIContent("New view", "Try the interface of the next version. It checks your outfits for real " +
+                        "but only simulates uploads. You can come back at any time."),
+                        EditorStyles.miniButton, GUILayout.Width(66)))
+                    AfterGui(EnterStudio);
                 if (GUILayout.Button(new GUIContent("?", "Show the introduction again"),
                         EditorStyles.miniButton, GUILayout.Width(24)))
                     AfterGui(RestartOnboarding);
@@ -467,8 +480,8 @@ namespace ShiroTools
                 using (new EditorGUI.DisabledScope(setupOnly || IsBusy))
                 {
                     EditorGUILayout.LabelField("Include in batch:", EditorStyles.miniLabel, GUILayout.Width(96));
-                    if (GUILayout.Button("All", EditorStyles.miniButton, GUILayout.Width(40)))  SetAllOutfitsIncluded(true);
-                    if (GUILayout.Button("None", EditorStyles.miniButton, GUILayout.Width(44))) SetAllOutfitsIncluded(false);
+                    if (GUILayout.Button("All", EditorStyles.miniButton, GUILayout.Width(40)))  SetIncluded(_outfits, true);
+                    if (GUILayout.Button("None", EditorStyles.miniButton, GUILayout.Width(44))) SetIncluded(_outfits, false);
                 }
             }
             EditorGUILayout.Space(4);
@@ -619,15 +632,31 @@ namespace ShiroTools
                     MessageType.Warning);
         }
 
-        // ---- Select / deselect all outfits for batch ----
-        private void SetAllOutfitsIncluded(bool include)
+        // ---- Changing what is saved about an outfit ----
+        private static void SetIncluded(IEnumerable<OutfitEntry> outfits, bool include)
         {
-            foreach (var o in _outfits)
+            foreach (var o in outfits)
             {
                 if (o == null) continue;
                 o.IncludeInBatch = include;
                 if (o.Data != null) o.Data.includeInBatch = include;
             }
+            OutfitProjectData.Save();
+        }
+
+        private static void SaveBlueprintId(OutfitEntry entry, string id)
+        {
+            entry.BlueprintId = (id ?? "").Trim();
+            if (entry.Data != null) { entry.Data.blueprintId = entry.BlueprintId; OutfitProjectData.Save(); }
+        }
+
+        private void SavePlatforms(OutfitEntry entry)
+        {
+            if (entry.Data == null) return;
+            entry.Data.buildWindows = entry.BuildWindows;
+            entry.Data.buildAndroid = entry.BuildAndroid;
+            entry.Data.buildIOS     = entry.BuildIOS;
+            SyncVariantPlatforms(entry);
             OutfitProjectData.Save();
         }
 
@@ -658,14 +687,10 @@ namespace ShiroTools
                     GUI.color      = oldColor;
 
                     EditorGUI.BeginChangeCheck();
-                    entry.IncludeInBatch = EditorGUILayout.ToggleLeft(
+                    bool include = EditorGUILayout.ToggleLeft(
                         new GUIContent("Batch", "Include this outfit in batch upload"),
                         entry.IncludeInBatch, GUILayout.Width(58));
-                    if (EditorGUI.EndChangeCheck() && entry.Data != null)
-                    {
-                        entry.Data.includeInBatch = entry.IncludeInBatch;
-                        OutfitProjectData.Save();
-                    }
+                    if (EditorGUI.EndChangeCheck()) SetIncluded(new[] { entry }, include);
 
                     string platforms = (entry.BuildWindows ? "Win" : "") +
                         (entry.BuildAndroid ? (entry.BuildWindows ? "/And" : "And") : "") +
@@ -718,13 +743,10 @@ namespace ShiroTools
                     // Delayed: Save() serializes and rewrites the ENTIRE store (every avatar,
                     // every outfit) atomically. A live field did that once per character, and
                     // the format warning fired on every half-pasted ID.
+                    string typedId;
                     using (new EditorGUI.DisabledScope(IsBusy))
-                        entry.BlueprintId = EditorGUILayout.DelayedTextField(entry.BlueprintId ?? "", GUILayout.ExpandWidth(true));
-                    if (EditorGUI.EndChangeCheck())
-                    {
-                        entry.BlueprintId = (entry.BlueprintId ?? "").Trim();
-                        if (entry.Data != null) { entry.Data.blueprintId = entry.BlueprintId; OutfitProjectData.Save(); }
-                    }
+                        typedId = EditorGUILayout.DelayedTextField(entry.BlueprintId ?? "", GUILayout.ExpandWidth(true));
+                    if (EditorGUI.EndChangeCheck()) SaveBlueprintId(entry, typedId);
                     GUI.backgroundColor = oldBg;
 
                     using (new EditorGUI.DisabledScope(IsBusy || _isFetchingAvatars))
@@ -760,14 +782,7 @@ namespace ShiroTools
                     entry.BuildWindows = EditorGUILayout.ToggleLeft("Win", entry.BuildWindows, GUILayout.Width(45));
                     entry.BuildAndroid = EditorGUILayout.ToggleLeft("And", entry.BuildAndroid, GUILayout.Width(45));
                     entry.BuildIOS     = EditorGUILayout.ToggleLeft("iOS", entry.BuildIOS, GUILayout.Width(40));
-                    if (EditorGUI.EndChangeCheck() && entry.Data != null)
-                    {
-                        entry.Data.buildWindows = entry.BuildWindows;
-                        entry.Data.buildAndroid = entry.BuildAndroid;
-                        entry.Data.buildIOS     = entry.BuildIOS;
-                        SyncVariantPlatforms(entry);
-                        OutfitProjectData.Save();
-                    }
+                    if (EditorGUI.EndChangeCheck()) SavePlatforms(entry);
                 }
 
                 // Last-upload info (per platform)
@@ -990,7 +1005,7 @@ namespace ShiroTools
                     if (platform == UploadPlatform.Windows) GUI.color = new Color(0.65f, 0.85f, 1.0f);  // Brighter Blue
 
                     EditorGUI.ProgressBar(r, RunProgress(),
-                        $"{(_run.simulated ? "Simulating" : "Uploading")} {_run.CurrentNumber} / {_run.Total} ({platform})…");
+                        $"Uploading {_run.CurrentNumber} / {_run.Total} ({platform})…");
                     GUI.color      = oldColor;
 
                     if (GUILayout.Button("Cancel", GUILayout.Width(66), GUILayout.Height(30)))
@@ -1050,11 +1065,22 @@ namespace ShiroTools
         //  Core logic
         // ============================================================
 
-        /// <summary>Sets the chosen outfit to Untagged and all others to EditorOnly.
-        /// Also switches the PipelineManager blueprintId if one is configured.</summary>
+        /// <summary>Switches the scene to an outfit and says so.</summary>
         public void ActivateOutfit(OutfitEntry target)
         {
             if (_outfitsParent == null) return;
+            string removedId = SwitchSceneTo(target);
+            if (removedId == null) SetStatus($"✓ Activated: {target.Name}", MessageType.Info);
+            else                   ReportRemovedBlueprintId(target, removedId);
+            Repaint();
+        }
+
+        /// <summary>Sets the chosen outfit to Untagged and all others to EditorOnly, and gives the avatar the
+        /// outfit's Blueprint ID, blendshapes, items and FaceEmo. Returns the ID that was taken off the avatar
+        /// because the outfit has none yet, otherwise null.</summary>
+        private string SwitchSceneTo(OutfitEntry target)
+        {
+            _ownChanges = 3;   // Unity reports them a moment later; they are no edits by the person
 
             Undo.SetCurrentGroupName($"Activate Outfit: {target.Name}");
             int group = Undo.GetCurrentGroup();
@@ -1082,27 +1108,7 @@ namespace ShiroTools
                 EditorUtility.SetDirty(entry.Go);
             }
 
-            // Keep the PipelineManager's blueprintId in step with the active entry: its ID, or
-            // none while it has none yet. Only setting it when the target had one left the
-            // PREVIOUS outfit's ID on the avatar — an upload from the VRChat SDK window then
-            // overwrote that other avatar with this outfit (easy to hit with a fresh variant).
-            string removedId = null;
-            if (_avatarRoot != null)
-            {
-                var pm = _avatarRoot.GetComponentInChildren<PipelineManager>();
-                if (pm != null)
-                {
-                    string wantId = string.IsNullOrWhiteSpace(target.BlueprintId) ? "" : target.BlueprintId;
-                    string hasId  = pm.blueprintId ?? "";
-                    if (hasId != wantId)
-                    {
-                        if (wantId.Length == 0 && !string.IsNullOrWhiteSpace(hasId)) removedId = hasId;
-                        Undo.RecordObject(pm, "Set Blueprint ID");
-                        pm.blueprintId = wantId;
-                        EditorUtility.SetDirty(pm);
-                    }
-                }
-            }
+            string removedId = SetAvatarId(target.BlueprintId);
 
             // Reset every blendshape managed by any outfit before applying the target's values.
             // Otherwise an override from the previously active outfit leaks into this one.
@@ -1137,10 +1143,27 @@ namespace ShiroTools
 
             Undo.CollapseUndoOperations(group);
             EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
+            return removedId;
+        }
 
-            if (removedId == null) SetStatus($"✓ Activated: {target.Name}", MessageType.Info);
-            else                   ReportRemovedBlueprintId(target, removedId);
-            Repaint();
+        /// <summary>Keeps the PipelineManager's blueprintId in step with the active entry: its ID, or
+        /// none while it has none yet. Only setting it when the target had one left the
+        /// PREVIOUS outfit's ID on the avatar — an upload from the VRChat SDK window then
+        /// overwrote that other avatar with this outfit (easy to hit with a fresh variant).
+        /// Returns the ID that was taken off without another one taking its place, otherwise null.</summary>
+        private string SetAvatarId(string id)
+        {
+            _ownChanges = 3;
+            var pm = AvatarPipeline();
+            if (pm == null) return null;
+            string wantId = (id ?? "").Trim();
+            string hasId  = pm.blueprintId ?? "";
+            if (hasId == wantId) return null;
+
+            Undo.RecordObject(pm, "Set Blueprint ID");
+            pm.blueprintId = wantId;
+            EditorUtility.SetDirty(pm);
+            return wantId.Length == 0 && !string.IsNullOrWhiteSpace(hasId) ? hasId : null;
         }
 
         /// <summary>The entry just activated has no Blueprint ID, so the one on the avatar was
@@ -1165,6 +1188,7 @@ namespace ShiroTools
             SetStatus($"✓ Activated: {target.Name} — it has no Blueprint ID yet, so {removedId} was taken off the avatar. " +
                       "No outfit here uses that ID; it is in the Console if you need it (Ctrl+Z puts it back).",
                 MessageType.Info);
+            Notify(_texts.IdTakenOff(target.Name, removedId), Tone.Warning);
         }
 
         // ---- Blendshape persistence ----
@@ -1241,11 +1265,20 @@ namespace ShiroTools
             catch (Exception ex) { Debug.LogException(ex); }
         }
 
-        /// <summary>Unity calls this ten times a second. Only the SDK's question needs it: it opens in another
-        /// window, so nothing here would notice.</summary>
+        /// <summary>Unity calls this ten times a second while the window can be seen.</summary>
         private void OnInspectorUpdate()
         {
+            // The SDK asks its question in another window, so nothing here would notice.
             if (IsBatchRunning && _run.InProgress?.stage == UploadStage.Confirming) Repaint();
+            if (_studioOpen) UpdateStudio();
+        }
+
+        /// <summary>Everything here calls Repaint when something changed. The new view does not draw itself on
+        /// a repaint, it has to be told.</summary>
+        private new void Repaint()
+        {
+            _studioStale = true;
+            base.Repaint();
         }
 
         // ============================================================
@@ -1365,14 +1398,15 @@ namespace ShiroTools
             Repaint();
         }
 
+        private static bool TryReadStamp(string stamp, out DateTime time) =>
+            DateTime.TryParseExact(stamp, "yyyy-MM-dd HH:mm",
+                System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out time);
+
         /// <summary>"3d ago" style label for a stored "yyyy-MM-dd HH:mm" timestamp.</summary>
         private static string AgoLabel(string stamp)
         {
             if (string.IsNullOrEmpty(stamp)) return "never";
-            if (!DateTime.TryParseExact(stamp, "yyyy-MM-dd HH:mm",
-                    System.Globalization.CultureInfo.InvariantCulture,
-                    System.Globalization.DateTimeStyles.None, out var dt))
-                return "?";
+            if (!TryReadStamp(stamp, out var dt)) return "?";
             var span = DateTime.Now - dt;
             if (span.TotalMinutes < 1)  return "just now";
             if (span.TotalMinutes < 60) return $"{(int)span.TotalMinutes}m ago";
@@ -1418,10 +1452,13 @@ namespace ShiroTools
 #endif
         }
 
-        private void SetStatus(string msg, MessageType type)
+        /// <param name="alsoInStudio">False for what the new view shows in its own way.</param>
+        private void SetStatus(string msg, MessageType type, bool alsoInStudio = true)
         {
             _statusMessage = msg;
             _statusType    = type;
+            if (alsoInStudio && (type == MessageType.Error || type == MessageType.Warning))
+                Notify(msg, type == MessageType.Error ? Tone.Error : Tone.Warning);
         }
 
         private static void DrawSeparator()

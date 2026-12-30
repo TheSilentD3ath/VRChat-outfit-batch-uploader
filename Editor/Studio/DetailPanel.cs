@@ -121,7 +121,7 @@ namespace ShiroTools
             else if (o.Freshness == Freshness.Missing)
                 box.Add(Kit.Block(Tone.Neutral, Glyph.Unchecked, T.NeverChecked(platform), T.CheckExplained(platform), CheckButton(o, T.Check, "btn")));
             else if (!known)
-                box.Add(Kit.Block(Tone.Warning, Glyph.Unclear, T.Unknown, (T.UnknownText + "\n" + o.Sdk.UnknownBecause).Trim(), CheckButton(o, T.Recheck, "btn")));
+                box.Add(Kit.Block(Tone.Warning, Glyph.Unclear, T.Unknown, T.UnknownText + "\n" + T.WhyUnknown(o.Sdk), CheckButton(o, T.Recheck, "btn")));
             else if (o.Freshness == Freshness.Stale)
                 box.Add(Kit.Block(Tone.Neutral, Glyph.OutOfDate, T.OutOfDateTitle, T.OutOfDate(T.Time(o.Sdk.CheckedAt)), CheckButton(o, T.Recheck, "btn")));
 
@@ -245,7 +245,7 @@ namespace ShiroTools
             if (S.Checking == o.Name)
                 box.Add(Kit.Block(Tone.Action, Glyph.Search, T.Running, ""));
             else if (report == null && o.Freshness == Freshness.Fresh)
-                box.Add(Kit.Block(Tone.Warning, Glyph.Unclear, T.CouldNotMeasure, o.Sdk.NotMeasuredBecause, CheckButton(o, T.Recheck, "btn")));
+                box.Add(Kit.Block(Tone.Warning, Glyph.Unclear, T.CouldNotMeasure, T.WhyUnknown(o.Sdk), CheckButton(o, T.Recheck, "btn")));
             else if (report == null)
                 box.Add(Kit.Block(Tone.Neutral, Glyph.Unchecked, T.NotMeasured, T.NotMeasuredText + " " + T.CheckExplained(platform), CheckButton(o, T.Check, "btn")));
             else if (o.Freshness != Freshness.Fresh)
@@ -329,18 +329,16 @@ namespace ShiroTools
             }
 
             // Items
-            if (o.Items.Count > 0)
+            box.Add(Heading(T.Items, o.Items.Count > 0 ? T.ItemsText(o.Items.Count(i => i.Included), o.Items.Count) : null));
+            if (o.Items.Count == 0) box.Add(Kit.Text(T.NoItems(S.ItemsFolderName), "para"));
+            foreach (var item in o.Items)
             {
-                box.Add(Heading(T.Items, T.ItemsText(o.Items.Count(i => i.Included), o.Items.Count)));
-                foreach (var item in o.Items)
-                {
-                    bool differs = item.Included != item.ByDefault;
-                    box.Add(Kit.Box("item",
-                        new Tick(item.Name, () => Do.SetItem(name, item.Name, !item.Included)).Set(item.Included).Named("item-" + item.Name).Enabled(free),
-                        differs ? Kit.Text(T.Overridden, "item__mark") : null,
-                        differs ? Kit.IconPress(Glyph.OutOfDate, T.UseDefault, "btn btn--quiet btn--icon", () => Do.SetItem(name, item.Name, item.ByDefault))
-                            .Named("item-default-" + item.Name).Enabled(free) : null));
-                }
+                bool differs = item.Included != item.ByDefault;
+                box.Add(Kit.Box("item",
+                    new Tick(item.Name, () => Do.SetItem(name, item.Name, !item.Included)).Set(item.Included).Named("item-" + item.Name).Enabled(free),
+                    differs ? Kit.Text(T.Overridden, "item__mark") : null,
+                    differs ? Kit.IconPress(Glyph.OutOfDate, T.UseDefault, "btn btn--quiet btn--icon", () => Do.SetItem(name, item.Name, item.ByDefault))
+                        .Named("item-default-" + item.Name).Enabled(free) : null));
             }
 
             // Variants belong to the outfit, whichever of them is selected.

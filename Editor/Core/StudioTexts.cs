@@ -15,7 +15,14 @@ namespace ShiroTools
 
         private CultureInfo Culture => CultureInfo.GetCultureInfo(L("en-US", "de-DE"));
         public string Number(double value) => value.ToString(value == Math.Floor(value) || value >= 100 ? "N0" : "N1", Culture);
-        public string Time(DateTime time) => time.ToString(L("HH:mm", "HH:mm"), Culture);
+        public string Time(DateTime time) => time.ToString("HH:mm", Culture);
+        public string Ago(TimeSpan time)
+        {
+            if (time.TotalMinutes < 1) return L("just now", "gerade eben");
+            if (time.TotalHours < 1)   return L($"{(int)time.TotalMinutes} min ago", $"vor {(int)time.TotalMinutes} Min.");
+            if (time.TotalDays < 1)    return L($"{(int)time.TotalHours} h ago", $"vor {(int)time.TotalHours} Std.");
+            return Count((int)time.TotalDays, "{0} day ago", "{0} days ago", "vor {0} Tag", "vor {0} Tagen");
+        }
 
         // ---- Everywhere -------------------------------------------------------------------------
 
@@ -114,8 +121,9 @@ namespace ShiroTools
         public string PickAvatarText => L("This scene has more than one. Choose the one you want to dress.",
                                           "In dieser Szene gibt es mehrere. Wähle den, um den es geht.");
         public string NoFolderTitle(string folder) => L($"The avatar has no \"{folder}\" object yet", $"Der Avatar hat noch kein Objekt „{folder}“");
-        public string NoFolderText => L("All outfits lie below this one object. It is created for you with one click, and nothing else changes.",
-                                        "Alle Outfits liegen unter diesem einen Objekt. Ein Klick legt es an, sonst ändert sich nichts.");
+        public string NoFolderText(string itemsFolder) => L(
+            $"All outfits lie below this one object, accessories below a second one named \"{itemsFolder}\". One click creates what is missing. Nothing else changes.",
+            $"Alle Outfits liegen unter diesem einen Objekt, Accessoires unter einem zweiten namens „{itemsFolder}“. Ein Klick legt an, was fehlt. Sonst ändert sich nichts.");
         public string CreateFolder(string folder) => L($"Create \"{folder}\"", $"„{folder}“ anlegen");
         public string NoOutfitsTitle => L("No outfits yet", "Noch keine Outfits");
         public string HowToAdd(string folder) => L(
@@ -148,6 +156,26 @@ namespace ShiroTools
         public string Unknown => L("Result unknown", "Ergebnis unbekannt");
         public string UnknownText => L("The SDK's checks could not run, so nothing is known about this outfit. That does not mean it is fine.",
                                        "Die Prüfungen des SDK konnten nicht laufen. Über dieses Outfit ist also nichts bekannt, es ist nicht automatisch in Ordnung.");
+        public string WhyUnknown(CheckReport report)
+        {
+            switch (report.Obstacle)
+            {
+                case CheckObstacle.NoDescriptor:
+                    return L("The avatar has no VRC Avatar Descriptor on its root object.", "Dem Avatar fehlt auf seinem obersten Objekt der VRC Avatar Descriptor.");
+                case CheckObstacle.UnityIsBuilding:
+                    return L("Unity is building right now. Check again afterwards.", "Unity baut gerade. Prüfe danach noch einmal.");
+                case CheckObstacle.NoBuilder:
+                    return L("The VRChat SDK's builder is not available. Look for compile errors in the Console.",
+                             "Der Builder des VRChat SDK ist nicht verfügbar. Sieh in der Konsole nach Kompilierfehlern.");
+                case CheckObstacle.OutOfReach:
+                    return L("This version of the VRChat SDK keeps its checks where this tool cannot reach them.",
+                             "In dieser Version des VRChat SDK kommt dieses Tool nicht an die Prüfungen heran.");
+                case CheckObstacle.NotFinished:
+                    return L("The VRChat SDK did not finish its checks.", "Das VRChat SDK hat seine Prüfungen nicht abgeschlossen.");
+                default:
+                    return L($"The VRChat SDK stopped with an error: {report.Error}", $"Das VRChat SDK hat mit einem Fehler abgebrochen: {report.Error}");
+            }
+        }
         public string NoProblems => L("The SDK found no problems", "Das SDK hat keine Probleme gefunden");
         public string CheckedAt(string platform, string time) => L($"Checked for {platform} at {time}. Tools that run during the build can still change the avatar.",
                                                                    $"Für {platform} um {time} Uhr geprüft. Werkzeuge, die beim Bauen laufen, können den Avatar noch verändern.");
@@ -232,6 +260,9 @@ namespace ShiroTools
         public string FromOutfit(string outfit) => L($"From \"{outfit}\"", $"Von „{outfit}“");
         public string Items => L("Items", "Gegenstände");
         public string ItemsText(int on, int all) => L($"{on} of {all} upload with it", $"{on} von {all} werden mit hochgeladen");
+        public string NoItems(string folder) => L(
+            $"None yet. Put bags, glasses and other accessories below \"{folder}\" in the Hierarchy, then choose here what uploads with this outfit.",
+            $"Noch keine. Leg Taschen, Brillen und andere Accessoires in der Hierarchy unter „{folder}“, dann wählst du hier, was mit diesem Outfit hochgeladen wird.");
         public string Overridden => L("Differs from the default", "Weicht von der Vorgabe ab");
         public string UseDefault => L("Back to the default", "Zurück zur Vorgabe");
         public string Blendshapes => "Blendshapes";
@@ -247,7 +278,11 @@ namespace ShiroTools
         public string VariantHint => L("Name of the new variant", "Name der neuen Variante");
         public string AddVariant => L("Add variant", "Variante hinzufügen");
         public string VariantNameMissing => L("Enter a name first.", "Gib zuerst einen Namen ein.");
+        public string VariantNameTaken(string name) => L($"\"{name}\" already exists. Choose another name.", $"„{name}“ gibt es schon. Wähle einen anderen Namen.");
         public string RemoveVariant => L("Remove variant", "Variante entfernen");
+        public string RemoveVariantTitle(string name) => L($"Remove \"{name}\"?", $"„{name}“ entfernen?");
+        public string RemoveVariantText => L("This tool forgets its items and its Blueprint ID. The avatar on VRChat stays.",
+                                             "Dieses Tool vergisst ihre Gegenstände und ihre Blueprint-ID. Der Avatar bei VRChat bleibt.");
         public string MoreSettings => L("Other settings", "Weitere Einstellungen");
         public string MoreInClassic => L("Blendshapes, FaceEmo, thumbnails and texture optimization are still in the classic view.",
                                          "Blendshapes, FaceEmo, Vorschaubilder und Texturoptimierung sind noch in der klassischen Ansicht.");
@@ -334,6 +369,7 @@ namespace ShiroTools
             return parts.Count == 0 ? L("VRChat has every new version.", "Alle neuen Versionen liegen bei VRChat.") : string.Join(" · ", parts);
         }
         public string Retry(int n) => Count(n, "Retry {0} upload", "Retry {0} uploads", "{0} Upload wiederholen", "{0} Uploads wiederholen");
+        public string RetryForReal => L("Repeat in the classic view", "In der klassischen Ansicht wiederholen");
         public string RetryUnclear => L("Look at the avatar on VRChat first. It is not repeated automatically, because it may have arrived.",
                                         "Sieh dir den Avatar zuerst bei VRChat an. Er wird nicht automatisch wiederholt, weil er angekommen sein kann.");
         public string UploadAgain => L("Upload again", "Noch einmal hochladen");
@@ -349,6 +385,14 @@ namespace ShiroTools
         public string Switch => L("Switch", "Umstellen");
         public string FixFailed(string why) => L($"The SDK's correction stopped with an error: {why}", $"Die Korrektur des SDK ist mit einem Fehler abgebrochen: {why}");
         public string FixDone => L("Corrected. The checks below are new.", "Behoben. Die Prüfungen unten sind neu.");
+        public string FixWithoutEffect => L("The SDK's correction has run, but its check still finds this problem.",
+                                            "Die Korrektur des SDK ist gelaufen, aber die Prüfung findet dieses Problem noch immer.");
+        public string FixUnchecked => L("The SDK's correction has run. Whether it helped is unknown, because the check afterwards could not run.",
+                                        "Die Korrektur des SDK ist gelaufen. Ob sie geholfen hat, ist unbekannt, weil die Prüfung danach nicht laufen konnte.");
+        public string IdTakenOff(string outfit, string id) => L(
+            $"\"{outfit}\" has no Blueprint ID yet, so {id} was taken off the avatar. No outfit here uses that ID. Ctrl+Z puts it back.",
+            $"„{outfit}“ hat noch keine Blueprint-ID, deshalb wurde {id} vom Avatar genommen. Kein Outfit hier benutzt diese ID. Strg+Z holt sie zurück.");
+        public string NoLogYet => L("There is no upload log yet. The first real upload creates it.", "Es gibt noch kein Upload-Protokoll. Der erste echte Upload legt es an.");
         public string StyleMissing => L("The new view cannot find its style file. Import the package again.",
                                         "Die neue Ansicht findet ihre Stildatei nicht. Importiere das Paket noch einmal.");
     }

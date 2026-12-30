@@ -307,12 +307,12 @@ namespace ShiroTools
         public static CheckReport RunAvatarChecks(GameObject avatar)
         {
             if (avatar == null || !avatar.TryGetComponent<VRC_AvatarDescriptor>(out var descriptor))
-                return NotChecked("The avatar has no VRC Avatar Descriptor on its root object.");
-            if (BuildPipeline.isBuildingPlayer) return NotChecked("Unity is building right now.");
+                return NotChecked(CheckObstacle.NoDescriptor);
+            if (BuildPipeline.isBuildingPlayer) return NotChecked(CheckObstacle.UnityIsBuilding);
 
             var report = Validate(descriptor);
             try { report.Performance = Measure(avatar); }
-            catch (Exception ex) { report.NotMeasuredBecause = "The VRChat SDK's measurement stopped with an error: " + ex.Message; }
+            catch (Exception ex) { report.Error = ex.Message; }
             return report;
         }
 
@@ -320,14 +320,13 @@ namespace ShiroTools
         {
             using (HoldPanel())
             {
-                if (!TryGetBuilder(out var builder)) return NotChecked("The VRChat SDK's builder is not available.");
+                if (!TryGetBuilder(out var builder)) return NotChecked(CheckObstacle.NoBuilder);
                 var panel = VRCSdkControlPanel.window;
 
                 var run = FindMethod(builder.GetType(), "CreateValidationsGUI",
                     BindingFlags.Public | BindingFlags.Instance, "Showing the SDK's avatar checks");
                 var selected = FindField(builder.GetType(), "_selectedAvatar");
-                if (run == null || selected == null)
-                    return NotChecked("This VRChat SDK version keeps its checks where this tool cannot reach them.");
+                if (run == null || selected == null) return NotChecked(CheckObstacle.OutOfReach);
 
                 // Both are static: put back what an open panel was working with.
                 var instance = FindField(builder.GetType(), "_instance");
@@ -340,7 +339,7 @@ namespace ShiroTools
                 }
                 catch (Exception ex)
                 {
-                    return NotChecked("The VRChat SDK's checks stopped with an error: " + Unwrap(ex).Message);
+                    return NotChecked(CheckObstacle.SdkError, Unwrap(ex).Message);
                 }
                 finally
                 {
@@ -354,11 +353,11 @@ namespace ShiroTools
         /// <summary>What the SDK's last checks found, for example those of a build that just failed.</summary>
         public static CheckReport ReadLastChecks() =>
             VRCSdkControlPanel.window == null
-                ? NotChecked("The VRChat SDK's builder is not available.")
+                ? NotChecked(CheckObstacle.NoBuilder)
                 : ReadChecks(VRCSdkControlPanel.window);
 
-        private static CheckReport NotChecked(string because) =>
-            new CheckReport { Known = false, UnknownBecause = because, NotMeasuredBecause = because, CheckedAt = DateTime.Now };
+        private static CheckReport NotChecked(CheckObstacle obstacle, string error = "") =>
+            new CheckReport { Obstacle = obstacle, Error = error, CheckedAt = DateTime.Now };
 
         private static void AskPanelToCheckAgain(object builder)
         {
@@ -372,7 +371,7 @@ namespace ShiroTools
             var errors = FindField(panel.GetType(), "GUIErrors");
             var warnings = FindField(panel.GetType(), "GUIWarnings");
             if (finished != true || errors == null || warnings == null)
-                return NotChecked("The VRChat SDK did not finish its checks.");
+                return NotChecked(CheckObstacle.NotFinished);
 
             var report = new CheckReport { Known = true, CheckedAt = DateTime.Now };
             AddResults(report, errors.GetValue(panel), CheckSeverity.Blocking);

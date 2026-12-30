@@ -68,6 +68,7 @@ namespace ShiroTools
         public int AvatarId;
         public string Avatar = "";              // "" = none selected
         public string FolderName = "Outfits";
+        public string ItemsFolderName = "Items";
         public bool HasFolder;
         public UploadPlatform Platform;
         public List<StudioOutfit> Outfits = new List<StudioOutfit>();

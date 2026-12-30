@@ -21,17 +21,20 @@ namespace ShiroTools
         private readonly SimulatedEnding _ending;
         private readonly Func<int, CancellationToken, Task> _wait;
         private readonly Action<UploadItem> _finished;
+        private readonly Action<float> _sent;
         private readonly UploadItem _special;   // the upload that gets the chosen ending
-        private bool _arrived;
+        private bool _arrived, _asked;
 
         /// <param name="wait">Waits for a number of milliseconds. Tests pass one that returns at once.</param>
+        /// <param name="sent">Told how much of a file has been sent, 0…1.</param>
         public SimulatedUploadBackend(UploadRun run, UploadPlatform current, SimulatedEnding ending,
-            Func<int, CancellationToken, Task> wait = null, Action<UploadItem> finished = null)
+            Func<int, CancellationToken, Task> wait = null, Action<UploadItem> finished = null, Action<float> sent = null)
         {
             CurrentPlatform = current;
             _ending = ending;
             _wait = wait ?? ((ms, token) => Task.Delay(ms, token));
             _finished = finished;
+            _sent = sent;
             _special = ending == SimulatedEnding.AllSucceed || run.Total == 0 ? null : run.items[Math.Min(1, run.Total - 1)];
         }
 
@@ -61,7 +64,8 @@ namespace ShiroTools
 
         public async Task<bool> AskForRightsAsync(UploadItem item, CancellationToken token)
         {
-            await _wait(300, token);
+            await _wait(_asked ? 250 : 1500, token);   // the first one long enough to read what it is about
+            _asked = true;
             return !(item == _special && _ending == SimulatedEnding.OneDeclined);
         }
 
@@ -71,7 +75,12 @@ namespace ShiroTools
             if (item == _special && _ending == SimulatedEnding.OneFails)
                 throw new InvalidOperationException("Simulated: Avatar validation failed");
             reached(UploadStage.Uploading);
-            await _wait(1400, token);
+            const int PARTS = 7;
+            for (int part = 1; part <= PARTS; part++)
+            {
+                await _wait(200, token);
+                _sent?.Invoke(part / (float)PARTS);
+            }
             _arrived = true;
             return true;
         }

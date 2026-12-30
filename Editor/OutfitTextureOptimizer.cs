@@ -379,13 +379,13 @@ namespace ShiroTools
 
         private void VramPumpTick()
         {
-            if (_scrollAnimActive) return;   // never do heavy work mid-glide — resume after
+            if (_scrollAnimActive || IsChecking) return;   // never do heavy work mid-glide — resume after
             if (EditorApplication.timeSinceStartup < _nextVramTick) return;
             _nextVramTick = EditorApplication.timeSinceStartup + 0.15;
 
             OutfitEntry missing = null;
             foreach (var o in _outfits)
-                if (o?.Go != null && !_vramCache.ContainsKey(o.Name)) { missing = o; break; }
+                if (o?.Go != null && !_vramCache.ContainsKey(o.Name) && (missing == null || o.Name == _studioUi.selected)) missing = o;
 
             if (missing == null)
             {

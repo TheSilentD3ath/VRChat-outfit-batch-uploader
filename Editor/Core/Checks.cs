@@ -44,6 +44,9 @@ namespace ShiroTools
         public string Key => Source + "|" + Title + "|" + Text + "|" + ObjectName;
     }
 
+    /// <summary>What kept the SDK from answering.</summary>
+    internal enum CheckObstacle { None, NoDescriptor, UnityIsBuilding, NoBuilder, OutOfReach, NotFinished, SdkError }
+
     /// <summary>The SDK's answer for one outfit on one platform.</summary>
     internal sealed class CheckReport
     {
@@ -53,13 +56,15 @@ namespace ShiroTools
 
         /// <summary>False when the SDK's checks could not run. Then the lists say nothing about the avatar.</summary>
         public bool Known;
-        public string UnknownBecause = "";
+        public CheckObstacle Obstacle;
 
         public List<CheckResult> Results = new List<CheckResult>();
 
         /// <summary>Measured in the same go. Null when the SDK gave no figures.</summary>
         public PerformanceReport Performance;
-        public string NotMeasuredBecause = "";
+
+        /// <summary>The SDK's own words, when it stopped with an error.</summary>
+        public string Error = "";
 
         internal int EditCount;
 
@@ -83,8 +88,14 @@ namespace ShiroTools
             new Dictionary<(string, UploadPlatform), CheckReport>();
         private int _edits;
 
-        /// <summary>Something relevant was edited: every report is out of date.</summary>
-        public void MarkEdited() => _edits++;
+        /// <summary>Something relevant was edited: every report is out of date. Returns true when one of them
+        /// was current until now.</summary>
+        public bool MarkEdited()
+        {
+            bool any = _reports.Values.Any(r => r.EditCount == _edits);
+            _edits++;
+            return any;
+        }
 
         /// <summary>Something that only concerns one outfit was edited (its items, its Blueprint ID).</summary>
         public void MarkEdited(string outfit)
@@ -107,6 +118,11 @@ namespace ShiroTools
             var report = Find(outfit, platform);
             if (report == null) return Freshness.Missing;
             return report.EditCount == _edits ? Freshness.Fresh : Freshness.Stale;
+        }
+
+        public void Forget(string outfit)
+        {
+            foreach (var key in _reports.Keys.Where(k => k.outfit == outfit).ToList()) _reports.Remove(key);
         }
 
         public void Clear() => _reports.Clear();
