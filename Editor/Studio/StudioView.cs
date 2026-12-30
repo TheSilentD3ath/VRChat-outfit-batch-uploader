@@ -160,7 +160,8 @@ namespace ShiroTools
                 OwnWarnings = (outfit?.OwnCount(CheckSeverity.Warning) ?? 0) + State.AvatarChecks.Count(r => r.Severity == CheckSeverity.Warning),
                 HasResults = State.HasResults,
                 Confirmed = run?.Count(UploadOutcome.Confirmed) ?? 0,
-                Unfinished = run == null ? 0 : run.Total - run.Count(UploadOutcome.Confirmed)
+                NotUploaded = run == null ? 0 : run.Total - run.Count(UploadOutcome.Confirmed) - run.Count(UploadOutcome.Unclear),
+                Unclear = run?.Count(UploadOutcome.Unclear) ?? 0
             });
 
             _kind = status.Kind;
@@ -182,6 +183,7 @@ namespace ShiroTools
                 case StatusKind.ReviewWarnings:       return Glyph.Warning;
                 case StatusKind.ActionRequired:
                 case StatusKind.PartialFailure:       return Glyph.Problem;
+                case StatusKind.NotConfirmed:         return Glyph.Unclear;
                 case StatusKind.ConfirmationRequired:
                 case StatusKind.Pausing:              return Glyph.Waiting;
                 case StatusKind.Building:

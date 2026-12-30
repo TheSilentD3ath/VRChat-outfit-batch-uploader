@@ -24,6 +24,7 @@ namespace ShiroTools
         Building,
         Uploading,
         PartialFailure,
+        NotConfirmed,     // nothing failed for sure, but it is not known whether everything arrived
         Complete
     }
 
@@ -61,7 +62,8 @@ namespace ShiroTools
         /// <summary>Results of the last run that nobody has dismissed yet.</summary>
         public bool HasResults;
         public int Confirmed;
-        public int Unfinished;   // failed, blocked, declined, cancelled or unclear
+        public int NotUploaded;   // failed, blocked, declined or cancelled
+        public int Unclear;       // may have arrived
     }
 
     internal struct WorkspaceStatus
@@ -95,8 +97,11 @@ namespace ShiroTools
             if (f.Checking) return Make(StatusKind.Checking, SharkyPose.LookingClosely, Tone.Action);
 
             // Something ended and has not been looked at.
-            if (f.HasResults && f.Unfinished > 0)
-                return Make(StatusKind.PartialFailure, SharkyPose.Concerned, Tone.Error, f.Unfinished, f.Confirmed + f.Unfinished);
+            int results = f.Confirmed + f.NotUploaded + f.Unclear;
+            if (f.HasResults && f.NotUploaded > 0)
+                return Make(StatusKind.PartialFailure, SharkyPose.Concerned, Tone.Error, f.NotUploaded, results);
+            if (f.HasResults && f.Unclear > 0)
+                return Make(StatusKind.NotConfirmed, SharkyPose.Concerned, Tone.Warning, f.Unclear, results);
             if (f.HasResults && f.Confirmed > 0)
                 return Make(StatusKind.Complete, SharkyPose.Happy, Tone.Success, f.Confirmed, f.Confirmed);
 

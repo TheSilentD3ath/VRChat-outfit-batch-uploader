@@ -70,6 +70,7 @@ namespace ShiroTools
                 case StatusKind.Building:             return L("Building ", "Baut ") + Of(s.Number, s.Total);
                 case StatusKind.Uploading:            return L($"Uploading {Of(s.Number, s.Total)}", $"Lädt {Of(s.Number, s.Total)} hoch");
                 case StatusKind.PartialFailure:       return Of(s.Number, s.Total) + L(" not uploaded", " nicht hochgeladen");
+                case StatusKind.NotConfirmed:         return Of(s.Number, s.Total) + L(" not confirmed", " nicht bestätigt");
                 default:                              return L("Upload complete", "Upload abgeschlossen");
             }
         }
@@ -87,7 +88,8 @@ namespace ShiroTools
                 case StatusKind.ReviewWarnings:       return L("Show the first warning", "Erste Warnung anzeigen");
                 case StatusKind.ActionRequired:       return L("Show the problem", "Problem anzeigen");
                 case StatusKind.ConfirmationRequired: return L("Go to the question", "Zur Frage");
-                case StatusKind.PartialFailure:       return L("Show the results", "Ergebnisse anzeigen");
+                case StatusKind.PartialFailure:
+                case StatusKind.NotConfirmed:         return L("Show the results", "Ergebnisse anzeigen");
                 default:                              return L("Show the queue", "Warteschlange anzeigen");
             }
         }

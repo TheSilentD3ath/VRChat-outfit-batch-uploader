@@ -794,9 +794,10 @@
 .line__note   { width: 120px; margin-left: 12px; color: var(--muted); white-space: normal; }
 .line__kind   { width: 100px; margin-left: 12px; color: var(--muted); }
 .line__kind--new { color: var(--sakura); -unity-font-style: bold; }
-.line__row > .btn       { min-height: 32px; margin-left: 8px; }
-.line__row > .btn--icon { width: 32px; }
-.line__why    { padding: 0 0 10px 0; white-space: normal; color: var(--muted); }
+.line__row > .btn   { width: 32px; min-height: 32px; margin-left: 8px; }
+.line__below  { flex-direction: row; align-items: center; padding-bottom: 10px; }
+.line__below > .btn { min-height: 32px; margin-left: 16px; }
+.line__why    { flex-grow: 1; flex-shrink: 1; white-space: normal; color: var(--muted); }
 
 .review .page { padding-right: 14px; }
 
@@ -883,6 +884,7 @@
 .slim .line__status,
 .slim .line__note,
 .slim .line__kind     { width: auto; margin: 0 16px 0 0; }
+.slim .line__below    { padding-top: 4px; }
 .slim .drawer .page   { padding: 12px; }
 
 /* ---- Low window: the batch bar stays in reach -------------------- */

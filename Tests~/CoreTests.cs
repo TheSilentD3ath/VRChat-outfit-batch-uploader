@@ -42,10 +42,19 @@ namespace ShiroTools.Tests
 
         public void PartialFailureStaysUntilDismissed()
         {
-            var f = Clean(); f.HasResults = true; f.Confirmed = 4; f.Unfinished = 1;
+            var f = Clean(); f.HasResults = true; f.Confirmed = 4; f.NotUploaded = 1;
             var s = WorkspaceStatus.From(f);
             Expect.Equal(StatusKind.PartialFailure, s.Kind, "kind"); Expect.Equal(1, s.Number, "failed"); Expect.Equal(5, s.Total, "of");
             f.HasResults = false; Expect.Equal(StatusKind.Ready, Kind(f), "dismissed");
+        }
+
+        public void AnUnclearUploadIsNeverCalledFailedOrDone()
+        {
+            var f = Clean(); f.HasResults = true; f.Confirmed = 3; f.Unclear = 1;
+            var s = WorkspaceStatus.From(f);
+            Expect.Equal(StatusKind.NotConfirmed, s.Kind, "only unclear"); Expect.Equal(1, s.Number, "unclear"); Expect.Equal(4, s.Total, "of");
+            f.NotUploaded = 2; s = WorkspaceStatus.From(f);
+            Expect.Equal(StatusKind.PartialFailure, s.Kind, "failures as well"); Expect.Equal(2, s.Number, "only what surely failed"); Expect.Equal(6, s.Total, "of");
         }
 
         public void NoAvatarNoOutfit()

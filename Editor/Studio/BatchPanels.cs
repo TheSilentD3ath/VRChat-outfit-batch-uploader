@@ -169,13 +169,13 @@ namespace ShiroTools
                 Kit.Text(o.IsNew ? t.NewAvatar : t.Update, o.IsNew ? "line__kind line__kind--new" : "line__kind"));
         }
 
-        private static VisualElement Line(StudioView view, string outfit, (Glyph, string, Tone) standing, Button action, string explanation,
+        private static VisualElement Line(StudioView view, string outfit, (Glyph, string, Tone) standing, Button action, VisualElement below,
             params VisualElement[] facts) =>
             Kit.Box("line",
                 Kit.Box("line__row",
                     Kit.Box("line__main", Name(view, outfit), Kit.Box("line__facts", new StatusTag("line__status").Set(standing)).With(facts)),
                     action),
-                explanation != null ? Kit.Text(explanation, "line__why") : null);
+                below);
 
         private VisualElement Run(UploadRun run)
         {
@@ -196,13 +196,13 @@ namespace ShiroTools
 
             foreach (var item in run.items)
             {
-                bool explain = item.IsDone && item.outcome != UploadOutcome.Confirmed;
-                bool unclear = item.outcome == UploadOutcome.Unclear && !run.active && run.simulated;
-                var line = Line(_view, item.outfit, Kit.Standing(item, run, T),
-                    unclear ? Kit.Press(T.UploadAgain, "btn", () => _view.Do.Simulate(new List<UploadItem> { item }, SimulatedEnding.AllSucceed))
-                        .Named("again-" + item.outfit + item.platform).Enabled(!S.Busy) : null,
-                    explain ? T.Explain(item) + (item.outcome == UploadOutcome.Unclear ? " " + T.RetryUnclear : "") : null,
-                    Kit.Text(T.Platform(item.platform), "line__note"));
+                bool unclear = item.outcome == UploadOutcome.Unclear;
+                var why = !item.IsDone || item.outcome == UploadOutcome.Confirmed ? null : Kit.Box("line__below",
+                    Kit.Text(T.Explain(item) + (unclear ? " " + T.RetryUnclear : ""), "line__why"),
+                    unclear && !run.active && run.simulated
+                        ? Kit.Press(T.UploadAgain, "btn", () => _view.Do.Simulate(new List<UploadItem> { item }, SimulatedEnding.AllSucceed))
+                            .Named("again-" + item.outfit + item.platform).Enabled(!S.Busy) : null);
+                var line = Line(_view, item.outfit, Kit.Standing(item, run, T), null, why, Kit.Text(T.Platform(item.platform), "line__note"));
                 line.userData = item;
                 box.Add(line);
             }

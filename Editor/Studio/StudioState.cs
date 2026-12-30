@@ -5,7 +5,7 @@
 //  done goes through IStudioActions. The window implements both
 //  sides in OutfitStudioHost.cs. The files in this folder know
 //  neither UnityEditor nor the VRChat SDK, so the same views also
-//  run outside Unity for screenshots and tests.
+//  run outside Unity: tools/view-check.py tests and draws them.
 // ============================================================
 
 using System;
