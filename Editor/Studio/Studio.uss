@@ -371,6 +371,7 @@
 
 /* The scroll bar hangs in the gap beside the list, so the tiles line up with the search field. */
 .list > .unity-scroll-view, .review > .unity-scroll-view { flex-grow: 1; flex-shrink: 1; min-height: 0; margin-right: -14px; }
+.review > .unity-scroll-view { margin-left: -8px; }   /* where the names light up, their background is wider than they are */
 
 .grid { flex-direction: row; flex-wrap: wrap; }
 
@@ -405,16 +406,19 @@
 .tile--card .tile__text { padding: 12px 4px 8px 4px; }
 .tile--card .tag__text  { white-space: normal; }
 
+/* The height is fixed: characters from a fallback font, such as Japanese ones, are taller. */
 .tile__name {
+    height: 22px;
     font-size: 16px;
     -unity-font-style: bold;
     overflow: hidden;
     text-overflow: ellipsis;
 }
 
-.tile__line     { flex-direction: row; flex-wrap: wrap; justify-content: space-between; margin-top: 8px; }
-.tile__status   { flex-shrink: 1; }
-.tile__variants { flex-shrink: 0; color: var(--sakura); }
+/* The margins of the two texts keep them apart when the second one has to go below the first. */
+.tile__line     { flex-direction: row; flex-wrap: wrap; justify-content: space-between; margin-top: 6px; }
+.tile__status   { flex-shrink: 1; margin: 2px 12px 0 0; }
+.tile__variants { flex-shrink: 0; margin-top: 2px; color: var(--sakura); }
 
 .tile__marks              { flex-direction: row; align-items: center; }
 .tile--card .tile__marks  { position: absolute; top: 16px; right: 16px; }
@@ -480,9 +484,9 @@
 .tile--row .tile__art         { width: 40px; height: 36px; flex-shrink: 0; border-radius: 6px; }
 .tile--row .tile__hanger      { width: 20px; height: 20px; }
 .tile--row .tile__text        { flex-grow: 1; flex-shrink: 1; min-width: 0; margin-left: 12px; }
-.tile--row .tile__name        { font-size: 14px; }
+.tile--row .tile__name        { height: 19px; font-size: 14px; }
 .tile--variant .tile__name    { color: var(--sakura); }
-.tile--row .tile__line        { margin-top: 4px; }
+.tile--row .tile__line        { margin-top: 2px; }
 .tile--row .tile__bar         { left: 44px; right: 12px; bottom: 2px; }
 
 .tile--row.is-selected {
@@ -743,6 +747,7 @@
 
 .item             { flex-direction: row; align-items: center; min-height: 36px; }
 .item > .tick     { flex-shrink: 1; margin-left: -6px; }
+.item > .btn--link { flex-shrink: 1; }
 .item__mark { margin-left: 8px; color: var(--sakura); flex-shrink: 1; white-space: normal; }
 .item > .btn--icon { width: 32px; min-height: 32px; margin-left: 4px; }
 
@@ -802,7 +807,7 @@
 .line__below > .btn { min-height: 32px; margin-left: 16px; }
 .line__why    { flex-grow: 1; flex-shrink: 1; white-space: normal; color: var(--muted); }
 
-.review .page { padding-right: 14px; }
+.review .page { padding: 0 14px 0 8px; }
 
 /* Not enough room for columns: the facts stand below the name. */
 .tight .line           { padding: 8px 0; }

@@ -47,29 +47,17 @@ namespace ShiroTools
                     if (off[i + d] > SAME) { plain[i] = false; break; }
             }
             var gone = new bool[all];
-            var next = new Stack<int>();
-            next.Push(0);
-            gone[0] = true;
-            while (next.Count > 0)
-            {
-                int i = next.Pop();
-                foreach (int d in around)
-                {
-                    int n = i + d;
-                    if (n < 0 || n >= all || gone[n] || !plain[n]) continue;
-                    gone[n] = true;
-                    next.Push(n);
-                }
-            }
+            Clear(new List<int> { 0 });
             for (int step = 0; step < 4; step++)   // the last grey pixels before the cloth, and gaps too narrow for a neighbourhood
             {
                 var last = new List<int>();
                 for (int i = 0; i < all; i++)
                     if (!gone[i] && off[i] <= SAME && TouchesBackground(i)) last.Add(i);
-                foreach (int i in last) gone[i] = true;
+                Clear(last);
             }
 
-            // The outline is a mixture of cloth and grey. The cloth's own colour is one step further in.
+            // The outline is a mixture of cloth and grey. The cloth's own colour is one step further in. There
+            // always is some: a pixel without any next to it is plain, and those are gone by now.
             var outline = new List<(int at, int inner)>();
             int doubtful = 0;
             for (int i = 0; i < all; i++)
@@ -92,6 +80,24 @@ namespace ShiroTools
                 rgba[At(at) + 3] = (byte)(255 * off[at] / off[inner]);
             }
             return true;
+
+            // Clears these pixels and all the plain background they lead to, also behind a gap.
+            void Clear(List<int> pixels)
+            {
+                var next = new Stack<int>(pixels);
+                foreach (int i in pixels) gone[i] = true;
+                while (next.Count > 0)
+                {
+                    int i = next.Pop();
+                    foreach (int d in around)
+                    {
+                        int n = i + d;
+                        if (n < 0 || n >= all || gone[n] || !plain[n]) continue;
+                        gone[n] = true;
+                        next.Push(n);
+                    }
+                }
+            }
 
             bool TouchesBackground(int i)
             {

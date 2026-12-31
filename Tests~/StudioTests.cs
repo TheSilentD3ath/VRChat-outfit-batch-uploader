@@ -332,6 +332,43 @@ namespace ShiroTools.Tests
             Expect.Equal((byte)0, picture[3], "corner"); Expect.Equal((byte)255, picture[(SIZE / 2 * SIZE + SIZE / 2) * 4 + 3], "middle");
         }
 
+        public void BackgroundBehindANarrowGapGoesToo()
+        {
+            // A bent arm: behind a gap of two by two pixels, the background goes on.
+            var picture = Disc((x, y) => (200, 80, 90), 26);
+            for (int y = 0; y < SIZE; y++)
+                for (int x = 0; x < SIZE; x++)
+                    if (Covered(x, y, 24) > 0 || x > SIZE / 2 && (y == SIZE / 2 || y == SIZE / 2 - 1))
+                        for (int c = 0; c < 3; c++) picture[(y * SIZE + x) * 4 + c] = GREY;
+            Expect.True(Cutout.ClearBackground(picture, SIZE), "has a background");
+            Expect.Equal((byte)0, picture[(SIZE / 2 * SIZE + SIZE / 2) * 4 + 3], "behind the gap");
+            Expect.Equal((byte)255, picture[(SIZE / 2 * SIZE + SIZE / 2 - 25) * 4 + 3], "the arm itself");
+        }
+
+        public void NoPictureBreaksIt()
+        {
+            var random = new Random(7);
+            int cut = 0;
+            for (int n = 0; n < 400; n++)
+            {
+                // Strokes in all directions leave gaps, pockets and specks, like straps, hair and lace do.
+                var picture = Disc((x, y) => (GREY, GREY, GREY), 0);
+                for (int stroke = random.Next(1, 14); stroke > 0; stroke--)
+                {
+                    double x = random.Next(4, SIZE - 4), y = random.Next(4, SIZE - 4), angle = random.NextDouble() * 7, width = random.NextDouble() * 3;
+                    var colour = new[] { (byte)random.Next(256), (byte)random.Next(256), (byte)random.Next(256) };
+                    for (int step = random.Next(4, 60); step > 0; step--, x += Math.Cos(angle), y += Math.Sin(angle), angle += 0.1)
+                        for (int v = (int)(y - width); v <= y + width; v++)
+                            for (int u = (int)(x - width); u <= x + width; u++)
+                                if (u > 1 && v > 1 && u < SIZE - 2 && v < SIZE - 2) colour.CopyTo(picture, (v * SIZE + u) * 4);
+                }
+                var before = (byte[])picture.Clone();
+                if (Cutout.ClearBackground(picture, SIZE)) { cut++; Expect.Equal((byte)0, picture[3], "corner of picture " + n); }
+                else Expect.True(before.SequenceEqual(picture), "refused, so unchanged: picture " + n);
+            }
+            Expect.True(cut > 200, "most of them have a clear background, but only " + cut + " were cut out");
+        }
+
         public void PictureWithoutAPlainBackgroundStaysAsItIs()
         {
             var picture = Disc((x, y) => (200, 80, 90));

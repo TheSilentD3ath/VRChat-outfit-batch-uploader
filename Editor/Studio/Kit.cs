@@ -360,6 +360,7 @@ namespace ShiroTools
         {
             _moved = moved;
             mouseWheelScrollSize = 48;
+            horizontalScrollerVisibility = ScrollerVisibility.Hidden;   // otherwise it appears as soon as anything stands out, also an empty margin
             verticalScroller.valueChanged += v =>
             {
                 if (InPlace) Remember(v);   // otherwise nobody scrolled

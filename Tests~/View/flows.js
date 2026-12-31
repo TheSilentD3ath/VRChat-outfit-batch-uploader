@@ -11,6 +11,11 @@ const is = (what, got, want) => {
   if (!ok) say(`  ✗ ${what}\n      got  ${JSON.stringify(got)}\n      want ${want instanceof RegExp ? want : JSON.stringify(want)}`);
 };
 const one = async (v, s) => (await v.text(s)).join(' | ');
+/** Waits for the end of a check. How long that takes depends on the computer, but then its button works again. */
+const checked = async v => {
+  await v.until('[data-name=check]:not(._disabled)');
+  await v.wait(0);
+};
 const flows = {
   async 'select a variant, find the problem, correct it, check again, simulate — mouse'(v) {
     await v.start('concept', { speed: 20 });
@@ -30,7 +35,7 @@ const flows = {
     is('nothing changed', await one(v, '.confirm'), '');
     await v.click(v.named('fix-'));
     await v.click('fix-now', 0);
-    await v.wait(100);
+    await checked(v);
     is('corrected', await one(v, '.notice__text'), 'Corrected. The checks below are new.');
     is('problem gone', await one(v, '.issue'), '');
     is('Sharky', await one(v, '.who__status'), 'Ready');
@@ -77,14 +82,16 @@ const flows = {
     is('Escape closes the question', [await one(v, '.confirm'), v.focus.slice(0, 4)], ['', 'fix-']);
     await v.key('Return');
     await tab('fix-now', true);
-    await v.key('Space', false, 100);
+    await v.key('Space', false, 0);
+    await checked(v);
     is('corrected', await one(v, '.issue'), '');
     is('focus stays close', v.focus, 'check');
     await v.start('blocked', { speed: 20 });
     await tab('fix-');
     await v.key('Return');
     await tab('fix-now', true);
-    await v.key('Return', false, 100);
+    await v.key('Return', false, 0);
+    await checked(v);
     is(
       'corrected, on to the next problem',
       [await one(v, '.issue .block__title'), v.focus.split('|')[2]],
@@ -128,7 +135,8 @@ const flows = {
       ['Check required', Array(6).fill('Check again').join(' | ')],
     );
     is('no correction on an old report', await v.count(v.named('fix-')), 0);
-    await v.click('check', 100);
+    await v.click('check', 0);
+    await checked(v);
     is('fresh again', await one(v, '.who__status'), 'Review warnings');
     is('the others stay old', await one(v, '.chip'), 'Original | Winter | Beach');
     is(
@@ -274,7 +282,9 @@ const flows = {
     ].map(([width, height]) => [
       `every text can be read, ${width} x ${height}`,
       async v => {
-        const cut = [];
+        const cut = [],
+          touching = [],
+          standsOut = [];
         for (const [scene, o] of [
           ['concept', { adding: true, tab: 'Details' }],
           ['concept', { list: true, queue: true, tab: 'Performance' }],
@@ -295,9 +305,33 @@ const flows = {
           ['no-outfits', {}],
         ]) {
           await v.start(scene, { width, height, lang: 'de', ...o });
-          cut.push(...(await v.cutOff()).map(text => `${scene} ${Object.values(o).join('+')}: ${text}`));
+          const where = text => `${scene} ${Object.values(o).join('+')}: ${text}`;
+          cut.push(...(await v.cutOff()).map(where));
+          touching.push(...(await v.touching()).map(where));
+          standsOut.push(...(await v.standsOut()).map(where));
         }
         is('cut off', cut.slice(0, 8), []);
+        is('texts run into each other', touching.slice(0, 8), []);
+        is('scrolls to where nothing is', standsOut.slice(0, 8), []);
+      },
+    ]),
+  ),
+  ...Object.fromEntries(
+    [
+      ['variants', 'en'],
+      ['variants', 'de'],
+      ['stale', 'de'],
+      ['unchecked', 'en'],
+    ].map(([scene, lang]) => [
+      `the texts on a card never touch, however wide it is, ${scene} ${lang}`,
+      async v => {
+        const found = [];
+        await v.start(scene, { lang, width: 440, height: 760 });
+        for (let width = 440; width < 860; width += 12) {
+          await v.resize(width, 760);
+          found.push(...(await v.touching()).map(text => `${width}: ${text}`));
+        }
+        is('touching', found.slice(0, 8), []);
       },
     ]),
   ),

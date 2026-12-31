@@ -92,6 +92,7 @@ namespace UnityEngine.UIElements
     public enum StyleKeyword { Undefined, Null, Auto, None, Initial }
     public enum TrickleDown { NoTrickleDown, TrickleDown }
     public enum ScrollViewMode { Vertical }
+    public enum ScrollerVisibility { Auto, AlwaysVisible, Hidden }
     public enum FillRule { NonZero, OddEven }
     public enum LineCap { Butt, Round }
     public enum LineJoin { Miter, Bevel, Round }
@@ -449,6 +450,7 @@ namespace UnityEngine.UIElements
         public VisualElement contentViewport { get; } = new VisualElement { name = "unity-content-viewport", pickingMode = PickingMode.Ignore };
         public VisualElement contentContainer { get; } = new VisualElement { name = "unity-content-container" };
         public Scroller verticalScroller { get; } = new Scroller();
+        public ScrollerVisibility horizontalScrollerVisibility { get; set; }   // there is none, see standsOut in view.js
         public float mouseWheelScrollSize = 18;
 
         public ScrollView(ScrollViewMode mode)

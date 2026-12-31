@@ -183,6 +183,71 @@ class View {
       return [...new Set(found)];
     });
   }
+  /** Texts on one line that run into each other. */
+  touching() {
+    return this.page.evaluate(() => {
+      const GAP = 6,
+        lines = [],
+        found = [],
+        all = document.createTreeWalker(document.getElementById('window'), NodeFilter.SHOW_TEXT);
+      for (let node = all.nextNode(); node; node = all.nextNode()) {
+        const of = node.parentElement;
+        if (!node.textContent.trim() || !of.getClientRects().length) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        // Only the part of it that is seen.
+        const port = of.closest('.unity-scroll-view__content-viewport'),
+          sight = [of, port].filter(e => e && getComputedStyle(e).overflowX !== 'visible').map(e => e.getBoundingClientRect());
+        for (const r of range.getClientRects()) {
+          const t = { text: node.textContent.trim(), left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+          for (const s of sight) {
+            t.left = Math.max(t.left, s.left);
+            t.right = Math.min(t.right, s.right);
+            t.top = Math.max(t.top, s.top);
+            t.bottom = Math.min(t.bottom, s.bottom);
+          }
+          if (t.right - t.left > 1 && t.bottom - t.top > 4) lines.push({ ...t, of });
+        }
+      }
+      for (const a of lines)
+        for (const b of lines) {
+          if (a.of === b.of || a.left > b.left) continue;
+          const beside = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > Math.min(a.bottom - a.top, b.bottom - b.top) / 2;
+          if (beside && b.left - a.right < GAP) found.push(`${a.text}|${b.text}, ${(b.left - a.right).toFixed(1)} px apart`);
+        }
+      return [...new Set(found)];
+    });
+  }
+  /** Scroll views whose content is larger than its own page. Unity then offers to scroll to where nothing is.
+   *  It counts everything that stands out, also to the left and also when it is only an empty margin. */
+  standsOut() {
+    return this.page.evaluate(() => {
+      const bounds = e => {
+        const r = e.getBoundingClientRect(),
+          b = { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+        if (getComputedStyle(e).overflowX === 'visible')
+          for (const kid of e.children) {
+            if (kid.tagName !== 'V-' || getComputedStyle(kid).display === 'none') continue;
+            const k = bounds(kid);
+            b.left = Math.min(b.left, k.left);
+            b.top = Math.min(b.top, k.top);
+            b.right = Math.max(b.right, k.right);
+            b.bottom = Math.max(b.bottom, k.bottom);
+          }
+        return b;
+      };
+      const found = [];
+      for (const content of document.querySelectorAll('.unity-scroll-view__content-container')) {
+        if (!content.getClientRects().length) continue;
+        const page = content.getBoundingClientRect(),
+          all = bounds(content),
+          by = { left: page.left - all.left, top: page.top - all.top, right: all.right - page.right, bottom: all.bottom - page.bottom };
+        for (const side in by)
+          if (by[side] > 0.1) found.push(`${content.closest('.unity-scroll-view').parentElement.className}: ${by[side].toFixed(1)} px, ${side}`);
+      }
+      return found;
+    });
+  }
   async shot(file) {
     await this.page.screenshot({ path: file });
   }
