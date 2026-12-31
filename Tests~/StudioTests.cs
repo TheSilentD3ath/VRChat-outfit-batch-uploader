@@ -133,12 +133,13 @@ namespace ShiroTools.Tests
             Expect.Equal("Warnung", Texts.German.SdkTitle(Sdk("A check of tomorrow")), "title of a warning");
         }
 
-        public void SaysWhyWhatIsSwitchedOffCanBlock()
+        public void SaysWhenEveryOutfitIsAffected()
         {
             var colliders = Sdk("This avatar contains a total of 6 global PhysBone colliders, but the maximum number allowed per avatar is 4.", CheckSeverity.Blocking);
             Expect.True(Texts.English.SdkNote(colliders).Contains("switched off"), Texts.English.SdkNote(colliders));
             Expect.True(Texts.German.SdkNote(colliders).Contains("ausgeschaltete"), Texts.German.SdkNote(colliders));
-            Expect.Equal("", Texts.English.SdkNote(Sdk("A check of tomorrow")), "nothing is made up for an unknown check");
+            Expect.Equal("", Texts.English.SdkNote(Sdk("This avatar has textures bigger than 4096.")), "only looks at the outfit that is on");
+            Expect.Equal("", Texts.English.SdkNote(Sdk("A check of tomorrow")), "nothing is claimed about an unknown check");
         }
 
         public void PhrasesDoNotHideEachOther()
