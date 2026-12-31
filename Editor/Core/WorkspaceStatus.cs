@@ -22,6 +22,7 @@ namespace ShiroTools
         ReviewWarnings,
         ActionRequired,
         ConfirmationRequired,
+        WaitingForVRChat, // it gave no answer and is asked again in a moment
         Pausing,          // between two uploads
         Building,
         Uploading,
@@ -92,6 +93,8 @@ namespace ShiroTools
             // Something is happening.
             if (f.RunActive)
             {
+                if (f.Stage == UploadStage.Waiting)
+                    return Make(StatusKind.WaitingForVRChat, SharkyPose.Waiting, Tone.Warning, f.ItemNumber, f.ItemTotal);
                 bool sending = f.Stage == UploadStage.Uploading || f.Stage == UploadStage.Checking;
                 return Make(sending ? StatusKind.Uploading : f.Stage == UploadStage.Queued ? StatusKind.Pausing : StatusKind.Building,
                     SharkyPose.Swimming, Tone.Action, f.ItemNumber, f.ItemTotal);

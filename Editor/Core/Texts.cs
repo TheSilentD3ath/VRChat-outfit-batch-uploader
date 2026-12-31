@@ -60,6 +60,10 @@ namespace ShiroTools
                 case UploadReason.TimedOut:
                     return L("The connection to VRChat timed out. VRChat still has the previous version.",
                              "Zeitüberschreitung bei der Verbindung zu VRChat. Dort liegt weiter die vorige Version.");
+                case UploadReason.Unreachable:
+                    string why = item.detail.Length > 0 ? $" ({item.detail})" : "";
+                    return L($"VRChat could not be reached{why}. It still has the previous version.",
+                             $"VRChat war nicht erreichbar{why}. Dort liegt weiter die vorige Version.");
                 case UploadReason.StoppedSilently:
                     return L("The SDK stopped without an error, and VRChat still has the previous version. Usually the connection timed out.",
                              "Das SDK hat ohne Fehlermeldung aufgehört, bei VRChat liegt weiter die vorige Version. Meist war es eine Zeitüberschreitung.");

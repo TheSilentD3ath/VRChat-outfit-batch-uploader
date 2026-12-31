@@ -422,7 +422,7 @@ namespace ShiroTools
 
             using (SdkCompat.HoldPanel())
             {
-                if (!await ConnectAsync() || this == null || _avatarRoot == null || IsBusy) return false;
+                if (await ConnectAsync() != SdkCompat.Readiness.Ready || this == null || _avatarRoot == null || IsBusy) return false;
                 _isExpressBusy = true;
                 _expressQuietMode = skipConfirm;
                 try
@@ -655,7 +655,7 @@ namespace ShiroTools
             {
                 try
                 {
-                    if (!await ConnectAsync())
+                    if (await ConnectAsync() != SdkCompat.Readiness.Ready)
                     {
                         SetStatus($"Setting up '{outfitName}' was interrupted by a script reload. {_statusMessage} Then start Express again.",
                             MessageType.Warning);

@@ -200,6 +200,11 @@ namespace ShiroTools
                     Kit.Press(T.OpenSdkPanel, "btn btn--primary", _view.Do.OpenSdkPanel).Named("open-panel")));
             else if (S.ConfirmationPending)
                 box.Add(Kit.Block(Tone.Warning, Glyph.Waiting, T.Simulated(T.Status(new WorkspaceStatus { Kind = StatusKind.ConfirmationRequired })), T.SimulatedQuestion));
+            else if (run.active && run.InProgress?.stage == UploadStage.Waiting)
+            {
+                string title = T.Status(new WorkspaceStatus { Kind = StatusKind.WaitingForVRChat });
+                box.Add(Kit.Block(Tone.Warning, Glyph.Waiting, run.simulated ? T.Simulated(title) : title, T.WaitingText));
+            }
 
             foreach (var item in run.items)
             {

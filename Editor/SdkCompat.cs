@@ -208,42 +208,49 @@ namespace ShiroTools
         // ============================================================
         //  Signing in
         // ============================================================
-        public enum Readiness { Ready, NotSignedIn, NoBuilder }
+        public enum Readiness
+        {
+            Ready,
+            NotSignedIn,   // there is no login, or VRChat does not accept it: someone has to sign in
+            NoAnswer,      // VRChat could not be asked; the same login may work in a moment
+            NoBuilder
+        }
 
         public static bool IsSignedIn => APIUser.IsLoggedIn;
 
         /// <summary>Everything an upload needs from the SDK. Call while holding the panel.</summary>
         public static async Task<Readiness> GetReadyAsync()
         {
-            if (!TryGetBuilder(out _)) return Readiness.NoBuilder;
-            return await RestoreLoginAsync() ? Readiness.Ready : Readiness.NotSignedIn;
+            return TryGetBuilder(out _) ? await RestoreLoginAsync() : Readiness.NoBuilder;
         }
 
         /// <summary>Signs in with the login the SDK itself has stored, the way opening its panel does. The
-        /// login data stays inside the SDK. False when there is none or VRChat does not accept it.</summary>
-        public static async Task<bool> RestoreLoginAsync()
+        /// login data stays inside the SDK.</summary>
+        private static async Task<Readiness> RestoreLoginAsync()
         {
-            if (APIUser.IsLoggedIn) return true;
+            if (APIUser.IsLoggedIn) return Readiness.Ready;
 
             API.SetOnlineMode(true);
             if (!ConfigManager.RemoteConfig.IsInitialized())
             {
                 var loaded = new TaskCompletionSource<bool>();
-                ConfigManager.RemoteConfig.Init(() => loaded.TrySetResult(true));
+                ConfigManager.RemoteConfig.Init(() => loaded.TrySetResult(true), () => loaded.TrySetResult(false));
                 await Task.WhenAny(loaded.Task, Task.Delay(15000));
             }
-            if (APIUser.IsLoggedIn) return true;      // the open panel was faster
-            if (!ApiCredentials.Load()) return false;
+            if (APIUser.IsLoggedIn) return Readiness.Ready;      // the open panel was faster
+            if (!ApiCredentials.Load()) return Readiness.NotSignedIn;
 
+            int status = 0;   // stays 0 when there is no answer at all; a login that is not accepted is a 401
             var answer = new TaskCompletionSource<bool>();
-            APIUser.InitialFetchCurrentUser(c => answer.TrySetResult(true), c => answer.TrySetResult(false));
+            APIUser.InitialFetchCurrentUser(c => answer.TrySetResult(true), c => { status = c.Code; answer.TrySetResult(false); });
             await Task.WhenAny(answer.Task, Task.Delay(30000));
-            if (!APIUser.IsLoggedIn) return false;
+            if (!APIUser.IsLoggedIn)
+                return status == 0 || UploadProblem.IsTrouble(status) ? Readiness.NoAnswer : Readiness.NotSignedIn;
 
             // The SDK panel only loads this after its own login. Without it, it would not offer iOS.
             if (ApiUserPlatforms.CurrentUserPlatforms == null && APIUser.CurrentUser != null)
                 ApiUserPlatforms.Fetch(APIUser.CurrentUser.id, _ => { }, null);
-            return true;
+            return Readiness.Ready;
         }
 
         // ============================================================

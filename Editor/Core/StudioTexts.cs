@@ -66,6 +66,7 @@ namespace ShiroTools
                 case StatusKind.ReviewWarnings:       return L("Review warnings", "Warnungen ansehen");
                 case StatusKind.ActionRequired:       return L("Action required", "Eingriff nötig");
                 case StatusKind.ConfirmationRequired: return L("Confirmation required", "Bestätigung nötig");
+                case StatusKind.WaitingForVRChat:     return L("VRChat does not answer", "VRChat antwortet nicht");
                 case StatusKind.Pausing:              return L("Pause before ", "Pause vor ") + Of(s.Number, s.Total);
                 case StatusKind.Building:             return L("Building ", "Baut ") + Of(s.Number, s.Total);
                 case StatusKind.Uploading:            return L($"Uploading {Of(s.Number, s.Total)}", $"Lädt {Of(s.Number, s.Total)} hoch");
@@ -340,6 +341,9 @@ namespace ShiroTools
         public string SimulatedUpload => L("Simulated", "Simuliert");
         public string SimulatedQuestion => L("In a real upload, the VRChat SDK now asks whether you own the rights to this avatar's content, and waits for your answer.",
                                              "Bei einem echten Upload fragt das VRChat SDK jetzt, ob du die Rechte an den Inhalten dieses Avatars hast, und wartet auf deine Antwort.");
+        public string WaitingText => L(
+            $"VRChat is asked again every minute, up to {UploadRunner.MAX_WAITS} times. The upload goes on as soon as an answer comes. Without one it fails, and the next upload gets its turn.",
+            $"VRChat wird jede Minute neu gefragt, höchstens {UploadRunner.MAX_WAITS}-mal. Sobald eine Antwort kommt, geht der Upload weiter. Bleibt sie aus, scheitert er, und der nächste ist an der Reihe.");
         public string Progress => L("Progress", "Verlauf");
         public string Results => L("Results", "Ergebnisse");
         public string CheckingOf(int number, int total) => L($"Checking {number} of {total}", $"Prüfung {number} von {total}");
@@ -368,6 +372,7 @@ namespace ShiroTools
                 case SimulatedEnding.OneFails:    return L("One upload fails", "Ein Upload scheitert");
                 case SimulatedEnding.OneUnclear:  return L("One result stays unclear", "Ein Ergebnis bleibt unklar");
                 case SimulatedEnding.OneDeclined: return L("One rights question is declined", "Eine Rechtefrage wird verneint");
+                case SimulatedEnding.Outage:      return L("VRChat is away for a moment", "VRChat ist kurz nicht erreichbar");
                 default:                          return L("Everything succeeds", "Alles gelingt");
             }
         }
@@ -385,6 +390,7 @@ namespace ShiroTools
                 case UploadStage.Building:   return L("Building", "Wird gebaut");
                 case UploadStage.Uploading:  return L("Uploading", "Wird hochgeladen");
                 case UploadStage.Checking:   return L("Checking arrival", "Ankunft wird geprüft");
+                case UploadStage.Waiting:    return L("Waiting for VRChat", "Wartet auf VRChat");
                 default:                     return L("Waiting", "Wartet");
             }
         }

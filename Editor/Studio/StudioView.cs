@@ -197,6 +197,7 @@ namespace ShiroTools
                 case StatusKind.PartialFailure:       return Glyph.Problem;
                 case StatusKind.NotConfirmed:         return Glyph.Unclear;
                 case StatusKind.ConfirmationRequired:
+                case StatusKind.WaitingForVRChat:
                 case StatusKind.Pausing:              return Glyph.Waiting;
                 case StatusKind.Building:
                 case StatusKind.Uploading:            return Glyph.Swimming;

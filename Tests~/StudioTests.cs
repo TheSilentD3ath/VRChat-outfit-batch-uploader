@@ -230,7 +230,8 @@ namespace ShiroTools.Tests
             foreach (UploadStage stage in Enum.GetValues(typeof(UploadStage)))
             {
                 var kind = WorkspaceStatus.From(new StatusFacts { HasAvatar = true, HasOutfit = true, RunActive = true, Stage = stage, Blocking = 1, Freshness = Freshness.Fresh, ChecksKnown = true }).Kind;
-                Expect.True(kind == StatusKind.Pausing || kind == StatusKind.Building || kind == StatusKind.Uploading, stage + ": " + kind);
+                Expect.True(kind == StatusKind.Pausing || kind == StatusKind.Building || kind == StatusKind.Uploading || kind == StatusKind.WaitingForVRChat, stage + ": " + kind);
+                Expect.Equal(stage == UploadStage.Waiting, kind == StatusKind.WaitingForVRChat, stage + " is an outage");
             }
         }
     }

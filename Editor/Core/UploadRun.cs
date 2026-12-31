@@ -19,6 +19,9 @@ namespace ShiroTools
 {
     internal enum UploadPlatform { Windows, Android, iOS }
 
+    // SessionState keeps the values of these enums as numbers, also while a newer version of this tool is
+    // imported into a running Unity. New ones go to the end.
+
     /// <summary>How far one upload has got.</summary>
     internal enum UploadStage
     {
@@ -28,7 +31,8 @@ namespace ShiroTools
         Building,     // nothing has left the computer yet
         Uploading,    // from here on an interruption leaves the result open
         Checking,     // asking VRChat whether the new version arrived
-        Done
+        Done,
+        Waiting       // VRChat gave no answer and is asked again in a moment. Nothing has been built yet
     }
 
     /// <summary>How one upload ended.</summary>
@@ -58,7 +62,8 @@ namespace ShiroTools
         StillOldVersion,      // the SDK reported success, VRChat still shows the previous version
         NoAnswer,             // VRChat could not be asked
         WrongOwner,
-        NotReached            // the run was stopped before this upload began
+        NotReached,           // the run was stopped before this upload began
+        Unreachable           // no connection, or VRChat has trouble of its own (see detail)
     }
 
     [Serializable]
@@ -82,6 +87,7 @@ namespace ShiroTools
 
         public int interruptions;     // script reloads in the middle of this upload
         public int switchAttempts;    // platform switches started for this upload
+        public int waits;             // how often it waited because VRChat gave no answer
 
         public bool IsDone => stage == UploadStage.Done;
 
@@ -161,6 +167,11 @@ namespace ShiroTools
         {
             var item = Current;
             if (item == null || item.stage == UploadStage.Queued) return;
+            if (item.stage == UploadStage.Waiting)   // nothing was going on
+            {
+                item.stage = UploadStage.Queued;
+                return;
+            }
 
             item.interruptions++;
             if (item.WasBeingSent) return;

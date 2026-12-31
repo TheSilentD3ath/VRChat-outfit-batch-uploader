@@ -183,7 +183,7 @@ const flows = {
     await v.click('empty-1');
     is('all again', await one(v, '.title__count'), '6');
   },
-  async 'cancel, partial failure, unclear, declined'(v) {
+  async 'cancel, partial failure, unclear, declined, outage'(v) {
     await v.start('ready', { speed: 4 });
     const go = async () => {
       await v.click('review');
@@ -211,6 +211,24 @@ const flows = {
       is(ending + ', repeats without asking', await v.count('[data-name=retry]'), retry);
       say(`    ${ending}: ${await one(v, '.batch__text')} · ${await one(v, '.line__why')} · buttons: ${await one(v, '.drawer .btn')}`);
     }
+    await v.start('ready', { speed: 10, ending: 'Outage' });
+    await go();
+    const AWAY = 'Simulation: VRChat does not answer';
+    for (let i = 0; i < 200 && (await one(v, '.who__status')) !== AWAY; i++) await v.wait(20);
+    is('VRChat is away, Sharky', await one(v, '.who__status'), AWAY);
+    is('can be cancelled meanwhile', await v.disabled('cancel'), false);
+    await v.until(v.named('done'));
+    is('nothing is lost', [await one(v, '.batch__title'), await one(v, '.who__status')], ['2 of 2 uploaded', 'Simulation: Upload complete']);
+  },
+  async 'every rating has its figure, and a limit for the whole avatar says so'(v) {
+    await v.start('heavy', { tab: 'Performance' });
+    const names = await v.text('.figure__name'),
+      values = await v.text('.figure__value');
+    const figure = name => values[names.indexOf(name)];
+    is('number, switch and size', ['Particles (Max Particles)', 'Particle collision', 'Size of the bounds'].map(figure), ['1,200', 'On', '5.4 m']);
+    is('without a figure', names.filter(n => !figure(n)), []);
+    await v.start('colliders');
+    is('why it blocks', await one(v, '.issue .block__text'), /including outfits and items that are switched off/);
   },
   async 'a double click on "Review batch" starts nothing'(v) {
     await v.start('ready');

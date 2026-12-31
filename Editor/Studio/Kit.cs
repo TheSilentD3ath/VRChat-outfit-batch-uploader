@@ -169,9 +169,11 @@ namespace ShiroTools
             // "Uploaded" is only said about something VRChat has.
             string text = run.simulated && item.outcome == UploadOutcome.Confirmed ? t.SimulatedUpload : t.Stage(item);
             if (!item.IsDone)
-                return run.active && run.InProgress == item
-                    ? (item.stage == UploadStage.Queued ? Glyph.Waiting : Glyph.Swimming, text, Tone.Action)
-                    : (Glyph.Waiting, text, Tone.Neutral);
+            {
+                if (!run.active || run.InProgress != item)  return (Glyph.Waiting, text, Tone.Neutral);
+                if (item.stage == UploadStage.Waiting)      return (Glyph.Waiting, text, Tone.Warning);
+                return (item.stage == UploadStage.Queued ? Glyph.Waiting : Glyph.Swimming, text, Tone.Action);
+            }
             switch (item.outcome)
             {
                 case UploadOutcome.Confirmed: return (Glyph.Check, text, Tone.Success);

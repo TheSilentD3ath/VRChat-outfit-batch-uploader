@@ -14,7 +14,7 @@ using System.Threading.Tasks;
 
 namespace ShiroTools
 {
-    internal enum SimulatedEnding { AllSucceed, OneFails, OneUnclear, OneDeclined }
+    internal enum SimulatedEnding { AllSucceed, OneFails, OneUnclear, OneDeclined, Outage }
 
     internal sealed class SimulatedUploadBackend : IUploadBackend
     {
@@ -57,6 +57,8 @@ namespace ShiroTools
         public async Task<string> ReadServerVersionAsync(UploadItem item, CancellationToken token)
         {
             await _wait(200, token);
+            if (item == _special && _ending == SimulatedEnding.Outage && item.waits < 2)
+                throw new TaskCanceledException();   // how the SDK reports a time-out
             if (item.stage == UploadStage.Checking && item == _special && _ending == SimulatedEnding.OneUnclear)
                 throw new InvalidOperationException("Simulated: no answer from VRChat.");
             return _arrived ? "simulated-new" : "simulated-old";
@@ -85,7 +87,9 @@ namespace ShiroTools
             return true;
         }
 
+        public bool Unattended => true;   // a simulation asks nothing
         public Task<bool> ContinueAfterAsync(UploadItem item) => Task.FromResult(true);
+        public Task PauseForVRChatAsync(UploadItem item, UploadProblem problem, CancellationToken token) => _wait(2500, token);
         public Task PauseAsync(CancellationToken token) => _wait(250, token);
         public Task PauseBeforeRecheckAsync() => _wait(250, CancellationToken.None);
         public void OnFinished(UploadItem item) => _finished?.Invoke(item);

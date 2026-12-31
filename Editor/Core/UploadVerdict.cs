@@ -25,6 +25,7 @@ namespace ShiroTools
         RightsDeclined,   // the person answered no
         WrongOwner,       // the avatar ID belongs to another account
         Interrupted,      // cancelled or timed out
+        Unreachable,      // no connection, or VRChat has trouble of its own
         Other
     }
 
@@ -41,6 +42,9 @@ namespace ShiroTools
     {
         public ProblemKind Kind;
         public string Text = "";
+
+        /// <summary>VRChat gave no answer, so the same question can work later. A definite answer stays the same.</summary>
+        public bool IsOutage => Kind == ProblemKind.Interrupted || Kind == ProblemKind.Unreachable;
 
         public static readonly UploadProblem None = new UploadProblem { Kind = ProblemKind.None };
 
@@ -62,13 +66,29 @@ namespace ShiroTools
             return new UploadProblem { Kind = ProblemKind.Other, Text = TextOf(exception) };
         }
 
-        /// <summary>The SDK's API errors keep VRChat's answer in a field ErrorMessage; their Message only
-        /// names the exception type.</summary>
+        /// <summary>The SDK's API errors keep VRChat's answer in a field ErrorMessage. Their Message only names
+        /// the exception type or repeats the address, and the one of a time-out speaks of a cancelled task.</summary>
         private static string TextOf(Exception e)
         {
             var answer = e.GetType().GetField("ErrorMessage")?.GetValue(e) as string;
-            return !string.IsNullOrWhiteSpace(answer) ? answer : e.Message ?? "";
+            if (!string.IsNullOrWhiteSpace(answer)) return answer;
+            if (StatusOf(e) > 0) return "HTTP " + StatusOf(e);
+            if (e is OperationCanceledException) return "The request timed out.";
+            return (IsLostConnection(e) ? e.InnerException?.Message : null) ?? e.Message ?? "";
         }
+
+        /// <summary>The HTTP status VRChat answered with; 0 when the exception carries none.</summary>
+        private static int StatusOf(Exception e)
+        {
+            var status = e.GetType().GetField("StatusCode")?.GetValue(e);
+            return status is Enum || status is int ? Convert.ToInt32(status) : 0;
+        }
+
+        private static bool IsLostConnection(Exception e) => e.GetType().Name == "HttpRequestException";
+
+        /// <summary>Whether an HTTP status means "not now": a time-out, too many requests or an error on
+        /// VRChat's side.</summary>
+        public static bool IsTrouble(int httpStatus) => httpStatus == 408 || httpStatus == 429 || httpStatus >= 500;
 
         private static ProblemKind KindOf(Exception e)
         {
@@ -77,6 +97,7 @@ namespace ShiroTools
 
             if (e is UploadRefusedException refused) return refused.Kind;
             if (e is OperationCanceledException) return ProblemKind.Interrupted;
+            if (IsLostConnection(e) || IsTrouble(StatusOf(e))) return ProblemKind.Unreachable;
             if (type.Contains("CopyrightOwnershipAgreement")) return ProblemKind.RightsDeclined;
             if (type == "OwnershipException")
             {
@@ -145,6 +166,7 @@ namespace ShiroTools
             {
                 case ProblemKind.None:        return Make(UploadOutcome.Failed, UploadReason.StoppedSilently);
                 case ProblemKind.Interrupted: return Make(UploadOutcome.Failed, UploadReason.TimedOut, problem.Text);
+                case ProblemKind.Unreachable: return Make(UploadOutcome.Failed, UploadReason.Unreachable, problem.Text);
                 default:                      return Make(UploadOutcome.Failed, UploadReason.SdkError, problem.Text);
             }
         }

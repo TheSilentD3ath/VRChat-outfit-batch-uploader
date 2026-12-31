@@ -31,6 +31,7 @@ namespace ShiroTools
         // ---- Constants ----
         private const string PREFS_PARENT_NAME   = "ShiroOutfitUploader_OutfitsParentName";
         private const string PREFS_SOUND_ENABLED = "ShiroOutfitUploader_SoundEnabled";
+        private const string PREFS_GO_ON         = "ShiroOutfitUploader_GoOnAfterErrors";
         private const string DEFAULT_PARENT_NAME = "Outfits";
         private const string SOUND_ASSET_PATH    = "Assets/ShiroTools/Editor/Sounds/UI Confirm Sound.mp3";
 
@@ -55,6 +56,7 @@ namespace ShiroTools
         private Vector2              _scroll;
         [SerializeField] private int _mainPage;
         private bool               _soundEnabled;
+        private bool               _goOnAfterErrors;   // the batch asks nothing after an error and waits out an outage
         private string             _avatarVersion    = "";
         private string             _statusMessage    = "";
         private MessageType        _statusType       = MessageType.Info;
@@ -68,6 +70,9 @@ namespace ShiroTools
         private static readonly GUIContent GC_PICK  = new GUIContent("▾", "Pick from your VRChat avatars");
         private static readonly GUIContent GC_CLOUD = new GUIContent("☁ IDs", "Fetch your avatars from VRChat and auto-match Blueprint IDs to outfits by name");
         private static readonly GUIContent GC_DRYRUN = new GUIContent("Dry run", "Checks everything the batch would check (IDs, platforms, budgets, …) without uploading anything.");
+        private static readonly GUIContent GC_GO_ON = new GUIContent("Go on after errors",
+            "For a batch you do not watch. After an error from the SDK or the network, it goes on with the next outfit instead of asking you. " +
+            "If VRChat does not answer, the upload waits and tries again every minute. The question about your rights still needs you.");
         private static readonly GUIContent GC_LOG = new GUIContent("Log", "Open the upload log: the result of every upload and how long each step took.");
 
         // ---- Styles (lazy init) ----
@@ -90,6 +95,7 @@ namespace ShiroTools
         {
             _outfitsParentName = EditorPrefs.GetString(PREFS_PARENT_NAME, DEFAULT_PARENT_NAME);
             _soundEnabled      = EditorPrefs.GetBool(PREFS_SOUND_ENABLED, true);
+            _goOnAfterErrors   = EditorPrefs.GetBool(PREFS_GO_ON, false);
             _versionMode       = EditorPrefs.GetInt(PREFS_VERSION_MODE, 0);
             _motionBlur        = EditorPrefs.GetBool(PREFS_MOTION_BLUR, true);
             InitOnboardingState();
@@ -948,7 +954,7 @@ namespace ShiroTools
 
             DrawTip("batch",
                 "Ticked outfits upload one after another. If Unity switches platform or recompiles in " +
-                "between, the queue picks up where it left off.");
+                "between, the queue picks up where it left off. If you leave it alone, tick \"Go on after errors\".");
             using (new EditorGUILayout.HorizontalScope())
             {
                 EditorGUILayout.LabelField("Batch Upload", EditorStyles.boldLabel);
@@ -960,16 +966,25 @@ namespace ShiroTools
                 }
                 if (GUILayout.Button(GC_LOG, EditorStyles.miniButton, GUILayout.Width(36)))
                     OpenUploadLog();
-                EditorGUI.BeginChangeCheck();
-                _soundEnabled = EditorGUILayout.ToggleLeft("🔔 Sound when done", _soundEnabled, GUILayout.Width(140));
-                if (EditorGUI.EndChangeCheck())
-                    EditorPrefs.SetBool(PREFS_SOUND_ENABLED, _soundEnabled);
             }
             EditorGUILayout.LabelField(
                 needSetup > 0
                     ? $"{included} selected — {ready} ready, {needSetup} need setup (you'll be asked to Express / configure them first)"
                     : $"{ready} outfit(s) ready  (have a Blueprint ID + \"Include in batch\" checked)",
                 EditorStyles.miniLabel);
+
+            // Never locked: the second one can also be ticked while a batch runs.
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                EditorGUI.BeginChangeCheck();
+                _soundEnabled    = EditorGUILayout.ToggleLeft("🔔 Sound when done", _soundEnabled, GUILayout.Width(140));
+                _goOnAfterErrors = EditorGUILayout.ToggleLeft(GC_GO_ON, _goOnAfterErrors, GUILayout.Width(150));
+                if (EditorGUI.EndChangeCheck())
+                {
+                    EditorPrefs.SetBool(PREFS_SOUND_ENABLED, _soundEnabled);
+                    EditorPrefs.SetBool(PREFS_GO_ON, _goOnAfterErrors);
+                }
+            }
             EditorGUILayout.Space(4);
 
             using (new EditorGUILayout.HorizontalScope())

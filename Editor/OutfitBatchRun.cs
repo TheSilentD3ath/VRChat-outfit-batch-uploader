@@ -93,7 +93,7 @@ namespace ShiroTools
             if (items.Count == 0 || IsBusy || _avatarRoot == null) return;
 
             var hold = SdkCompat.HoldPanel();
-            if (!await ConnectAsync() || this == null || _avatarRoot == null || IsBatchRunning)
+            if (await ConnectAsync() != SdkCompat.Readiness.Ready || this == null || _avatarRoot == null || IsBatchRunning)
             {
                 hold.Dispose();
                 return;
@@ -114,7 +114,7 @@ namespace ShiroTools
 
         /// <summary>Gets the SDK ready. Its panel may stay closed; only signing in for the first time needs it.
         /// Call while holding the panel.</summary>
-        private async Task<bool> ConnectAsync()
+        private async Task<SdkCompat.Readiness> ConnectAsync()
         {
             _isConnecting = true;
             _needsSignIn = false;
@@ -122,26 +122,35 @@ namespace ShiroTools
             Repaint();
             try
             {
-                switch (await SdkCompat.GetReadyAsync())
+                var readiness = await SdkCompat.GetReadyAsync();
+                switch (readiness)
                 {
                     case SdkCompat.Readiness.Ready:
                         SetStatus("", MessageType.None);
-                        return true;
+                        break;
                     case SdkCompat.Readiness.NotSignedIn:
                         _needsSignIn = true;
                         SetStatus("You are not signed in to VRChat. Open the VRChat SDK panel and sign in; after that it can stay closed.",
                             MessageType.Error);
-                        return false;
+                        break;
+                    case SdkCompat.Readiness.NoAnswer when IsBatchRunning:
+                        SetStatus("VRChat does not answer. It is asked again every minute, and the batch goes on as soon as an answer comes.",
+                            MessageType.Warning);
+                        break;
+                    case SdkCompat.Readiness.NoAnswer:
+                        SetStatus("VRChat does not answer. Check your internet connection and try again.", MessageType.Error);
+                        break;
                     default:
                         SetStatus("The VRChat SDK's builder is not available. Look for compile errors in the Console.", MessageType.Error);
-                        return false;
+                        break;
                 }
+                return readiness;
             }
             catch (Exception ex)
             {
                 Debug.LogException(ex);
                 SetStatus("Could not connect to the VRChat SDK: " + Truncate(ex.Message, 140), MessageType.Error);
-                return false;
+                return SdkCompat.Readiness.NoBuilder;
             }
             finally
             {
@@ -183,7 +192,8 @@ namespace ShiroTools
         {
             SaveRun();
             var item = _run.InProgress;
-            if (item != null) SetStatus(StageText(item), MessageType.Info);
+            if (item != null)
+                SetStatus(StageText(item), item.stage == UploadStage.Waiting ? MessageType.Warning : MessageType.Info, alsoInStudio: false);
             if (item == null || item.stage != UploadStage.Uploading) _sendProgress = -1;
             if (this != null) Repaint();
         }
@@ -199,6 +209,8 @@ namespace ShiroTools
                 case UploadStage.Building:   return which + ": building…";
                 case UploadStage.Uploading:  return which + ": uploading…";
                 case UploadStage.Checking:   return which + ": checking that the new version arrived…";
+                case UploadStage.Waiting:    return which + ": VRChat does not answer. It is asked again every minute " +
+                                                    $"({item.waits} of {UploadRunner.MAX_WAITS})…";
                 default:                     return item.platform != GetCurrentPlatform()
                                                  ? $"Switching Unity to {item.platform} for {item.outfit}…" : which + ": next…";
             }
@@ -247,7 +259,10 @@ namespace ShiroTools
         private async Task ResumeRunAsync()
         {
             _panelHold = _panelHold ?? SdkCompat.HoldPanel();
-            if (!await ConnectAsync()) return;            // tried again until signed in or cancelled
+            var readiness = await ConnectAsync();
+            if (readiness == SdkCompat.Readiness.NoAnswer)
+                _nextResumeTry = EditorApplication.timeSinceStartup + UploadRunner.WAIT_SECONDS;
+            if (readiness != SdkCompat.Readiness.Ready) return;   // tried again until it works or is cancelled
             EditorApplication.update -= ResumeRunTick;
             await WorkThroughRunAsync();
         }
@@ -517,6 +532,8 @@ namespace ShiroTools
                     : new UploadRefusedException(ProblemKind.Validation, ex.Message + ": " + string.Join(" / ", reasons), ex);
             }
 
+            public bool Unattended => _w._goOnAfterErrors;
+
             public Task<bool> ContinueAfterAsync(UploadItem item)
             {
                 bool declined = item.outcome == UploadOutcome.Declined;
@@ -524,8 +541,17 @@ namespace ShiroTools
                     declined ? "Rights not confirmed" : "Upload failed",
                     declined
                         ? $"\"{item.outfit}\" will not be uploaded.\n\nGo on with the other outfits?"
-                        : $"\"{item.outfit}\" ({item.platform}) was not uploaded:\n{Truncate(Texts.English.Explain(item), 300)}\n\nGo on with the other outfits?",
+                        : $"\"{item.outfit}\" ({item.platform}) was not uploaded:\n{Truncate(Texts.English.Explain(item), 300)}\n\n" +
+                          $"Go on with the other outfits?\n\nWith \"{GC_GO_ON.text}\" ticked, a batch does not stop to ask this.",
                     "Go on", "Stop"));
+            }
+
+            public Task PauseForVRChatAsync(UploadItem item, UploadProblem problem, CancellationToken token)
+            {
+                if (item.waits == 1)
+                    LogUpload($"WAIT  {item.outfit} ({item.platform}): VRChat does not answer. It is asked again every minute, up to " +
+                              $"{UploadRunner.MAX_WAITS} times. Reason: {problem.Text}");
+                return Task.Delay(UploadRunner.WAIT_SECONDS * 1000, token);
             }
 
             public Task PauseAsync(CancellationToken token) => Task.Delay(UploadTimes.PAUSE_MS, token);

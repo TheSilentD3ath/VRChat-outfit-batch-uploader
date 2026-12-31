@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -19,7 +21,8 @@ namespace ShiroTools.Tests
         /// <summary>Gets the item and the "sending has started" callback; returns whether the SDK reported success.</summary>
         public Func<UploadItem, Action<UploadStage>, bool> Upload;
         public Func<UploadItem, bool> GoOn = i => true;
-        public Action<UploadItem> WhilePreparing = i => { };
+        public Action<UploadItem> WhilePreparing = i => { }, WhileWaiting = i => { };
+        public bool Unattended { get; set; }
         public Func<UploadItem, string> Server;
 
         /// <summary>What VRChat serves, per outfit and platform. An upload that arrives raises it.</summary>
@@ -53,6 +56,8 @@ namespace ShiroTools.Tests
         public Task<bool> ContinueAfterAsync(UploadItem failed) { Calls.Add("continue? " + Id(failed)); return Task.FromResult(GoOn(failed)); }
         public Task PauseAsync(CancellationToken token) { token.ThrowIfCancellationRequested(); return Task.CompletedTask; }
         public Task PauseBeforeRecheckAsync() { Calls.Add("wait"); return Task.CompletedTask; }
+        public Task PauseForVRChatAsync(UploadItem item, UploadProblem problem, CancellationToken token)
+        { Calls.Add("silence " + Id(item)); WhileWaiting(item); token.ThrowIfCancellationRequested(); return Task.CompletedTask; }
         public void OnFinished(UploadItem item) => Finished.Add(item);
 
         public int CountCalls(string start) => Calls.Count(c => c.StartsWith(start));
@@ -62,6 +67,8 @@ namespace ShiroTools.Tests
     internal class OwnershipException : Exception { public OwnershipException(string m) : base(m) { } }
     internal class BuilderException : Exception { public BuilderException(string m) : base(m) { } }
     internal class UploadException : Exception { public UploadException(string m, Exception inner = null) : base(m, inner) { } }
+    internal class ApiErrorException : Exception { public string ErrorMessage; public HttpStatusCode StatusCode; }
+    internal class RequestFailedException : Exception { public HttpStatusCode StatusCode; public RequestFailedException(int s) : base("Failed to perform a request for https://…") { StatusCode = (HttpStatusCode)s; } }
 
     internal class UploadPlannerTests
     {
@@ -89,15 +96,15 @@ namespace ShiroTools.Tests
 
     internal class UploadRunnerTests
     {
-        private static UploadRun Run(params string[] names) => UploadRun.Start(
+        internal static UploadRun Run(params string[] names) => UploadRun.Start(
             names.Select(n => { var p = n.Split('/'); return new UploadItem { outfit = p[0], blueprintId = "avtr_" + p[0],
                 platform = p.Length > 1 ? (UploadPlatform)Enum.Parse(typeof(UploadPlatform), p[1]) : UploadPlatform.Windows }; }),
             "Avatar", 1, UploadPlatform.Windows, "");
 
-        private static Task<RunEnd> Go(UploadRun run, FakeBackend backend, CancellationToken token = default, Action changed = null) =>
+        internal static Task<RunEnd> Go(UploadRun run, FakeBackend backend, CancellationToken token = default, Action changed = null) =>
             new UploadRunner(run, backend, changed).RunAsync(token);
 
-        private static string Outcomes(UploadRun run) => string.Join(" ", run.items.Select(i => i.outcome.ToString()));
+        internal static string Outcomes(UploadRun run) => string.Join(" ", run.items.Select(i => i.outcome.ToString()));
 
         public async Task UploadsEverythingAndConfirmsItOnTheServer()
         {
@@ -328,10 +335,141 @@ namespace ShiroTools.Tests
             public Task<string> ReadServerVersionAsync(UploadItem item, CancellationToken token) => throw new Exception("must not get here");
             public Task<bool> AskForRightsAsync(UploadItem item, CancellationToken token) => Task.FromResult(true);
             public Task<bool> BuildAndUploadAsync(UploadItem item, Action<UploadStage> reached, CancellationToken token) => throw new Exception("must not get here");
+            public bool Unattended => false;
             public Task<bool> ContinueAfterAsync(UploadItem failed) => Task.FromResult(true);
             public Task PauseAsync(CancellationToken token) => Task.CompletedTask;
             public Task PauseBeforeRecheckAsync() => Task.CompletedTask;
+            public Task PauseForVRChatAsync(UploadItem item, UploadProblem problem, CancellationToken token) => throw new Exception("must not get here");
             public void OnFinished(UploadItem item) { }
+        }
+    }
+
+    /// <summary>"Go on after errors" is ticked: nobody may be there.</summary>
+    internal class UnattendedRunTests
+    {
+        private static UploadRun Run(params string[] names) => UploadRunnerTests.Run(names);
+        private static Task<RunEnd> Go(UploadRun run, FakeBackend backend, CancellationToken token = default, Action changed = null) =>
+            UploadRunnerTests.Go(run, backend, token, changed);
+        private static string Outcomes(UploadRun run) => UploadRunnerTests.Outcomes(run);
+
+        /// <summary>VRChat gives no answer the first few times it is asked for a version.</summary>
+        private static FakeBackend Away(int times, Func<Exception> how = null)
+        {
+            var b = new FakeBackend { Unattended = true }; var normal = b.Server; int asked = 0;
+            b.Server = i => asked++ < times ? throw (how == null ? new TaskCanceledException() : how()) : normal(i);
+            return b;
+        }
+
+        public async Task AnErrorDoesNotStopTheRunToAsk()
+        {
+            var run = Run("A", "B", "C"); var b = new FakeBackend { Unattended = true, GoOn = i => false }; var normal = b.Upload;
+            b.Upload = (i, reached) => i.outfit != "C" ? throw new UploadException("Server error") : normal(i, reached);
+            Expect.Equal(RunEnd.Finished, await Go(run, b), "end");
+            Expect.Equal("Failed Failed Confirmed", Outcomes(run), "outcomes");
+            Expect.Equal(0, b.CountCalls("continue?"), "questions");
+        }
+
+        public async Task ANoToTheRightsQuestionStillAsksWhetherToGoOn()
+        {
+            var run = Run("A", "B"); var b = new FakeBackend { Unattended = true, Rights = i => i.outfit != "A", GoOn = i => false };
+            Expect.Equal(RunEnd.Cancelled, await Go(run, b), "end");
+            Expect.Equal("Declined Cancelled", Outcomes(run), "outcomes");
+            Expect.Equal(0, b.CountCalls("upload"), "uploads");
+        }
+
+        public async Task RightsAreAskedForLikeInAnyOtherRun()
+        {
+            var run = Run("A", "B"); var b = new FakeBackend { Unattended = true, Rights = i => i.outfit != "A" };
+            await Go(run, b);
+            Expect.Equal("Declined Confirmed", Outcomes(run), "outcomes");
+            Expect.Same(new[] { "rights A/Windows", "rights B/Windows" }, b.Calls.Where(c => c.StartsWith("rights")).ToArray(), "questions");
+            Expect.Equal(0, b.CountCalls("upload A"), "uploads of the declined outfit");
+        }
+
+        public async Task AnOutageBeforeTheBuildIsWaitedOut()
+        {
+            var run = Run("A", "B"); var b = Away(3); var seen = new List<string>();
+            await Go(run, b, default, () => { if (run.InProgress?.stage == UploadStage.Waiting) seen.Add(run.InProgress.outfit + run.InProgress.waits); });
+            Expect.Equal("Confirmed Confirmed", Outcomes(run), "outcomes");
+            Expect.Same(new[] { "A1", "A2", "A3" }, seen.ToArray(), "shown while waiting");
+            Expect.Equal(4, b.CountCalls("prepare A"), "the scene is prepared anew after every wait");
+            Expect.Equal(1, b.CountCalls("upload A"), "uploads");
+            Expect.Equal(0, b.CountCalls("continue?"), "questions");
+        }
+
+        public async Task WaitingEndsAndTheNextUploadGetsItsTurn()
+        {
+            var run = Run("A", "B"); var b = new FakeBackend { Unattended = true }; var normal = b.Server;
+            b.Server = i => i.outfit == "A" ? throw new RequestFailedException(503) : normal(i);
+            Expect.Equal(RunEnd.Finished, await Go(run, b), "end");
+            Expect.Equal("Failed Confirmed", Outcomes(run), "outcomes");
+            Expect.Equal(UploadReason.Unreachable, run.items[0].reason, "reason");
+            Expect.Equal(UploadRunner.MAX_WAITS, b.CountCalls("silence A"), "waits");
+            Expect.Equal(0, b.CountCalls("upload A"), "uploads");
+        }
+
+        public async Task ADefiniteAnswerIsNotWaitedFor()
+        {
+            foreach (var answer in new Exception[] { new RequestFailedException(404), new ApiErrorException { StatusCode = HttpStatusCode.Unauthorized, ErrorMessage = "Missing Credentials" },
+                                                     new UploadRefusedException(ProblemKind.WrongOwner, "not yours"), new InvalidOperationException("Something in this tool") })
+            {
+                var run = Run("A", "B"); var b = Away(1, () => answer);
+                await Go(run, b);
+                Expect.Equal("Failed Confirmed", Outcomes(run), answer.GetType().Name);
+                Expect.Equal(0, b.CountCalls("silence"), answer.GetType().Name + ", waits");
+            }
+        }
+
+        public async Task WithSomeoneThereAnOutageAsksAsBefore()
+        {
+            var run = Run("A", "B"); var b = Away(1); b.Unattended = false; b.GoOn = i => false;
+            Expect.Equal(RunEnd.Cancelled, await Go(run, b), "end");
+            Expect.Equal("Failed Cancelled", Outcomes(run), "outcomes");
+            Expect.Equal(0, b.CountCalls("silence"), "waits");
+        }
+
+        public async Task CancelWhileWaitingEndsTheRun()
+        {
+            var cancel = new CancellationTokenSource(); var run = Run("A", "B"); var b = Away(99); b.WhileWaiting = i => cancel.Cancel();
+            Expect.Equal(RunEnd.Cancelled, await Go(run, b, cancel.Token), "end");
+            Expect.Equal("Cancelled Cancelled", Outcomes(run), "outcomes");
+            Expect.Equal(1, b.CountCalls("silence"), "waits");
+        }
+
+        public async Task AnOutageDuringTheRightsQuestionsIsNoAnswerToThem()
+        {
+            foreach (bool yes in new[] { true, false })
+            {
+                var run = Run("A", "B"); var b = new FakeBackend { Unattended = true }; int asked = 0;
+                b.Rights = i => i.outfit != "B" || (asked++ == 0 ? throw new HttpRequestException("lost") : yes);
+                await Go(run, b);
+                Expect.Equal(yes ? "Confirmed Confirmed" : "Confirmed Declined", Outcomes(run), "answered later with " + yes);
+                Expect.Equal(1, b.CountCalls("rights A"), "nobody is asked twice");
+                Expect.Equal(2, b.CountCalls("rights B"), "asked again");
+                Expect.Equal(yes ? 1 : 0, b.CountCalls("upload B"), "uploads");
+            }
+        }
+
+        public async Task WhatWasBeingSentIsNeverSentAgain()
+        {
+            var run = Run("A", "B"); bool offline = false; var b = new FakeBackend { Unattended = true }; var send = b.Upload; var serve = b.Server;
+            b.Upload = (i, reached) => { if (i.outfit != "A") return send(i, reached); reached(UploadStage.Uploading); offline = true; throw new HttpRequestException("lost"); };
+            b.Server = i => offline ? throw new HttpRequestException("lost") : serve(i);
+            b.WhileWaiting = i => offline = i.waits < 2;
+            await Go(run, b);
+            Expect.Equal("Unclear Confirmed", Outcomes(run), "outcomes");
+            Expect.Equal(1, b.CountCalls("upload A"), "uploads of the unclear one");
+            Expect.Equal(0, b.CountCalls("silence A"), "waits after sending");
+            Expect.Equal(2, b.CountCalls("silence B"), "the next one waits");
+        }
+
+        public async Task TheChoiceCanChangeWhileTheRunGoesOn()
+        {
+            var run = Run("A", "B", "C", "D"); var b = new FakeBackend { GoOn = i => false };
+            b.Upload = (i, reached) => { b.Unattended = i.outfit != "C"; throw new UploadException("Server error"); };
+            Expect.Equal(RunEnd.Cancelled, await Go(run, b), "end");
+            Expect.Equal("Failed Failed Failed Cancelled", Outcomes(run), "outcomes");
+            Expect.Same(new[] { "continue? C/Windows" }, b.Calls.Where(c => c.StartsWith("continue?")).ToArray(), "questions");
         }
     }
 
@@ -370,19 +508,56 @@ namespace ShiroTools.Tests
 
         public void ReloadBetweenUploadsCostsNothing()
         {
-            var run = At(UploadStage.Queued);
-            run.RecoverAfterReload(); run.RecoverAfterReload(); run.RecoverAfterReload();
-            Expect.Equal(0, run.items[0].interruptions, "interruptions");
+            foreach (var stage in new[] { UploadStage.Queued, UploadStage.Waiting })
+            {
+                var run = At(stage);
+                for (int i = 0; i < 3; i++) { run.RecoverAfterReload(); Expect.Equal(UploadStage.Queued, run.items[0].stage, stage + ", stage"); run.items[0].stage = stage; }
+                Expect.Equal(0, run.items[0].interruptions, stage + ", interruptions");
+            }
+        }
+
+        public void StoredNumbersKeepTheirMeaning()
+        {
+            // A run is stored with numbers. Importing a newer version must not turn "done" into something else.
+            Expect.Equal("Queued Preparing Confirming Building Uploading Checking Done Waiting", string.Join(" ", Enum.GetNames(typeof(UploadStage))), "stages");
+            Expect.Equal("None Confirmed Failed Blocked Declined Cancelled Unclear", string.Join(" ", Enum.GetNames(typeof(UploadOutcome))), "outcomes");
+            Expect.Equal("None SdkError AvatarMissing OutfitMissing PlatformUnavailable InterruptedTwice TimedOut StoppedSilently StillOldVersion NoAnswer WrongOwner NotReached Unreachable",
+                string.Join(" ", Enum.GetNames(typeof(UploadReason))), "reasons");
         }
     }
-
-    internal class ApiErrorException : Exception { public string ErrorMessage; }
 
     internal class UploadProblemTests
     {
         public void ReadsVRChatsAnswerFromApiErrors()
         {
             Expect.Equal("Avatar not found", UploadProblem.From(new ApiErrorException { ErrorMessage = "Avatar not found" }).Text, "text");
+        }
+
+        public void KnowsAnOutageFromAnAnswer()
+        {
+            bool Outage(Exception ex) => UploadProblem.From(ex).IsOutage;
+            foreach (int status in new[] { 408, 429, 500, 502, 503, 504, 520 })
+                Expect.True(Outage(new RequestFailedException(status)), "HTTP " + status);
+            foreach (int status in new[] { 0, 400, 401, 403, 404, 422 })
+                Expect.True(!Outage(new RequestFailedException(status)), "HTTP " + status);
+            Expect.True(Outage(new TaskCanceledException()), "timed out");
+            Expect.True(Outage(new HttpRequestException("lost")), "no connection");
+            Expect.True(Outage(new UploadException("Failed", new HttpRequestException("lost"))), "wrapped");
+            Expect.True(Outage(new ApiErrorException { StatusCode = HttpStatusCode.ServiceUnavailable, ErrorMessage = "Validation is down" }), "whatever its text says");
+            Expect.True(!Outage(new Exception("connection")), "an error nobody knows");
+            Expect.True(!Outage(null), "no error");
+        }
+
+        public void SaysWhatHappenedInPlainWords()
+        {
+            Expect.Equal("HTTP 503", UploadProblem.From(new RequestFailedException(503)).Text, "status");
+            Expect.Equal("Too many requests", UploadProblem.From(new ApiErrorException { StatusCode = (HttpStatusCode)429, ErrorMessage = "Too many requests" }).Text, "VRChat's own words");
+            Expect.Equal("The request timed out.", UploadProblem.From(new TaskCanceledException()).Text, "time-out");
+            Expect.Equal("Error: NameResolutionFailure", UploadProblem.From(new HttpRequestException("An error occurred", new Exception("Error: NameResolutionFailure"))).Text, "reason inside");
+            Expect.Equal("lost", UploadProblem.From(new HttpRequestException("lost")).Text, "without one");
+            var item = new UploadItem { reason = UploadReason.Unreachable, detail = "HTTP 503" };
+            Expect.Equal("VRChat could not be reached (HTTP 503). It still has the previous version.", Texts.English.Explain(item), "explained");
+            Expect.Equal("VRChat war nicht erreichbar. Dort liegt weiter die vorige Version.", Texts.German.Explain(new UploadItem { reason = UploadReason.Unreachable }), "without a detail");
         }
 
         public void KnowsWhatTheToolItselfRefused()
@@ -430,6 +605,8 @@ namespace ShiroTools.Tests
             Expect.Equal(UploadOutcome.Unclear, (await Go(SimulatedEnding.OneUnclear)).items[1].outcome, "one unclear");
             Expect.Equal(UploadOutcome.Declined, (await Go(SimulatedEnding.OneDeclined)).items[1].outcome, "one declined");
             Expect.Equal(UploadOutcome.Blocked, (await Go(SimulatedEnding.OneFails, 1)).items[0].outcome, "single upload");
+            var outage = await Go(SimulatedEnding.Outage);
+            Expect.True(outage.AllConfirmed && outage.items[1].waits == 2 && outage.items[0].waits == 0, "outage");
         }
     }
 }

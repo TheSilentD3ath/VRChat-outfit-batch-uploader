@@ -12,7 +12,11 @@
 //      run on its own afterwards;
 //    • an upload that was being sent when Unity reloaded is looked
 //      up on VRChat, never sent again by itself;
-//    • "uploaded" means VRChat serves a new version.
+//    • "uploaded" means VRChat serves a new version;
+//    • after an error the person decides whether to go on, unless
+//      they said beforehand that it shall go on without them. Then
+//      an outage is waited out: otherwise every upload still in the
+//      queue would fail within seconds.
 // ============================================================
 
 using System;
@@ -54,8 +58,16 @@ namespace ShiroTools
         /// Returns whether the SDK reported success.</summary>
         Task<bool> BuildAndUploadAsync(UploadItem item, Action<UploadStage> reached, CancellationToken token);
 
+        /// <summary>The person wants the run to go on after errors without being asked, because they may not be
+        /// there. Read anew every time: it can change while the run goes on.</summary>
+        bool Unattended { get; }
+
         /// <summary>After a failure or a declined rights question, with uploads still waiting: carry on with them?</summary>
         Task<bool> ContinueAfterAsync(UploadItem item);
+
+        /// <summary>The pause of <see cref="UploadRunner.WAIT_SECONDS"/> before VRChat is asked again after it
+        /// gave no answer.</summary>
+        Task PauseForVRChatAsync(UploadItem item, UploadProblem problem, CancellationToken token);
 
         /// <summary>The pause between two uploads.</summary>
         Task PauseAsync(CancellationToken token);
@@ -71,6 +83,11 @@ namespace ShiroTools
     {
         /// <summary>VRChat may need a moment until it shows a new version.</summary>
         private const int SERVER_CHECKS = 3;
+
+        /// <summary>One upload waits for VRChat this often at most. After that it has failed and the next one
+        /// gets its turn, so a problem of a single avatar cannot hold up the others for good.</summary>
+        public const int MAX_WAITS = 60;
+        public const int WAIT_SECONDS = 60;
 
         private readonly UploadRun _run;
         private readonly IUploadBackend _backend;
@@ -119,8 +136,7 @@ namespace ShiroTools
                 await UploadAsync(item, token);
 
                 bool more = _run.Current != null;
-                if (more && MayAffectTheRest(item) && !token.IsCancellationRequested &&
-                    !await _backend.ContinueAfterAsync(item))
+                if (more && MayAffectTheRest(item) && !token.IsCancellationRequested && !await GoOnAfterAsync(item))
                     return Stop();
 
                 if (more && !token.IsCancellationRequested)
@@ -156,14 +172,15 @@ namespace ShiroTools
                 }
                 catch (Exception ex)
                 {
+                    var problem = UploadProblem.From(ex);
+                    if (await WaitForVRChatAsync(item, problem, token)) return true;   // the main loop asks again
+
                     // Not answered is not a yes. Nothing was sent.
-                    var verdict = UploadVerdict.Judge(ServerAnswer.SameVersion, false, false, UploadProblem.From(ex),
-                        token.IsCancellationRequested);
+                    var verdict = UploadVerdict.Judge(ServerAnswer.SameVersion, false, false, problem, token.IsCancellationRequested);
                     foreach (var i in sameAvatar) Finish(i, verdict.Outcome, verdict.Reason, verdict.Detail);
                 }
 
-                if (_run.Current != null && !token.IsCancellationRequested && !await _backend.ContinueAfterAsync(item))
-                    return false;
+                if (_run.Current != null && !token.IsCancellationRequested && !await GoOnAfterAsync(item)) return false;
             }
             return true;
         }
@@ -173,7 +190,27 @@ namespace ShiroTools
         private static bool MayAffectTheRest(UploadItem item) =>
             item.outcome == UploadOutcome.Failed &&
             (item.reason == UploadReason.SdkError || item.reason == UploadReason.TimedOut ||
-             item.reason == UploadReason.StoppedSilently);
+             item.reason == UploadReason.StoppedSilently || item.reason == UploadReason.Unreachable);
+
+        /// <summary>A no to the rights question is always followed by the question whether to go on: that is no
+        /// error, and whoever said no is there to answer.</summary>
+        private async Task<bool> GoOnAfterAsync(UploadItem item) =>
+            _backend.Unattended && item.outcome != UploadOutcome.Declined || await _backend.ContinueAfterAsync(item);
+
+        /// <summary>Waits when VRChat gave no answer and nobody may be there. The upload then starts over, so
+        /// this is only for steps before anything is sent. False = do not wait, or not any longer.</summary>
+        private async Task<bool> WaitForVRChatAsync(UploadItem item, UploadProblem problem, CancellationToken token)
+        {
+            if (!problem.IsOutage || !_backend.Unattended || item.waits >= MAX_WAITS || token.IsCancellationRequested)
+                return false;
+
+            item.waits++;
+            Move(item, UploadStage.Waiting);
+            try { await _backend.PauseForVRChatAsync(item, problem, token); }
+            catch (OperationCanceledException) { /* handled at the top of the main loop */ }
+            Move(item, UploadStage.Queued);
+            return true;
+        }
 
         private RunEnd Stop()
         {
@@ -219,7 +256,7 @@ namespace ShiroTools
                 return;
             }
 
-            bool reportedSuccess = false;
+            bool reportedSuccess = false, asking = false;
             UploadProblem problem = null;
             try
             {
@@ -231,8 +268,10 @@ namespace ShiroTools
                     return;
                 }
 
+                asking = true;
                 item.versionBefore = await _backend.ReadServerVersionAsync(item, token) ?? "";
                 item.versionBeforeKnown = true;
+                asking = false;
 
                 token.ThrowIfCancellationRequested();
                 if (!item.rightsGiven) throw new InvalidOperationException("No answer to the rights question.");
@@ -242,6 +281,8 @@ namespace ShiroTools
             catch (Exception ex)
             {
                 problem = UploadProblem.From(ex);
+                // Only the question before the build is repeated, never an upload.
+                if (asking && await WaitForVRChatAsync(item, problem, token)) return;
             }
 
             await SettleAsync(item, item.WasBeingSent, reportedSuccess, problem, token);
