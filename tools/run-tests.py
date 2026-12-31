@@ -54,6 +54,7 @@ def compile_program(unity, dotnet, sources, output, defines=()):
 
 
 def main():
+    sys.stdout.reconfigure(errors="replace")   # a Windows console does not know every character
     parser = argparse.ArgumentParser(description="Run the tests that need no Unity editor.")
     parser.add_argument("--unity", required=True)
     parser.add_argument("--dotnet")

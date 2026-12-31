@@ -81,6 +81,7 @@ def read(path):
 
 
 def main():
+    sys.stdout.reconfigure(errors="replace")   # a Windows console does not know every character
     parser = argparse.ArgumentParser(description="Check the new view without Unity.")
     parser.add_argument("--unity", required=True)
     parser.add_argument("--dotnet")

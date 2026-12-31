@@ -68,8 +68,9 @@ namespace ShiroTools
         {
             if (!_studioOpen || _studio != null) return;
 
+            // Not Path.GetDirectoryName: on Windows it returns "\", and AssetDatabase only knows "/".
             string script = AssetDatabase.GetAssetPath(MonoScript.FromScriptableObject(this));
-            var style = AssetDatabase.LoadAssetAtPath<StyleSheet>(Path.GetDirectoryName(script) + "/Studio/Studio.uss");
+            var style = AssetDatabase.LoadAssetAtPath<StyleSheet>(script.Substring(0, script.LastIndexOf('/') + 1) + "Studio/Studio.uss");
             if (style == null)
             {
                 LeaveStudio();
@@ -292,7 +293,7 @@ namespace ShiroTools
         {
             foreach (var go in _picturesDue.ToList())
             {
-                var prefab = go != null ? PrefabUtility.GetCorrespondingObjectFromSource(go) : null;
+                var prefab = go != null ? PrefabOf(go) : null;
                 var picture = prefab != null ? AssetPreview.GetAssetPreview(prefab) : null;
                 if (picture == null && prefab != null && AssetPreview.IsLoadingAssetPreview(prefab.GetInstanceID())) continue;
 
@@ -301,6 +302,15 @@ namespace ShiroTools
                 _pictures[go] = picture != null ? CopyOf(picture) : default;   // default = this outfit has none
                 _studioStale = true;
             }
+        }
+
+        /// <summary>The prefab that is this outfit and nothing else. If the avatar is a prefab, too, the first
+        /// source is only the outfit's place inside of that one. Null when the outfit has no prefab of its own.</summary>
+        private static GameObject PrefabOf(GameObject outfit)
+        {
+            var source = PrefabUtility.GetCorrespondingObjectFromSource(outfit);
+            while (source != null && source.transform.parent != null) source = PrefabUtility.GetCorrespondingObjectFromSource(source);
+            return source;
         }
 
         private static (Texture2D image, bool cutOut) CopyOf(Texture2D picture)

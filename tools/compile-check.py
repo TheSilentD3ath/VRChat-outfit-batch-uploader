@@ -380,6 +380,7 @@ def print_diagnostics(text, root):
 
 
 def main():
+    sys.stdout.reconfigure(errors="replace")   # a Windows console does not know every character
     parser = argparse.ArgumentParser(description="Compile the plugin against Unity and the VRChat SDK.")
     parser.add_argument("--unity", required=True)
     parser.add_argument("--project")
