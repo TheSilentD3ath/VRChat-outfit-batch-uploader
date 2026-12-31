@@ -7,7 +7,7 @@
 ## Requirements
 
 - **Unity 2022.x** (tested on 2022.3.x)
-- **VRChat Avatar SDK** (`com.vrchat.avatars`), installed via the VRChat Creator Companion
+- **VRChat Avatar SDK** (`com.vrchat.avatars`) 3.8.1 or newer, installed via the VRChat Creator Companion
 
 ## Install
 

@@ -1,6 +1,6 @@
 # VRChat Outfit Batch Uploader – Projektstatus
 
-Letzte Aktualisierung: 13. November 2026
+Letzte Aktualisierung: 31. Dezember 2026
 
 Diese Datei beschreibt nur den **aktuellen Stand**. Wie es dazu kam, steht in
 den Handoffs unter `project-memory/handoffs/` (Liste unten). Die frühere
@@ -15,8 +15,10 @@ abrufbar.
 - Freigegebenes Unity-Testziel: der Pluginordner im Projekt `Main avi` auf `D:`
   (genauer Pfad und Regeln in `AGENTS.md`). Der innere Ordnername `…-2.0.0`
   ist ein falscher Altname und sagt nichts über die Version.
-- In den Cloud-Sitzungen gibt es keinen C#-Compiler und kein Unity. Alles, was
-  dort entsteht, ist nur statisch geprüft, bis der Nutzer es in Unity importiert.
+- In den Cloud-Sitzungen läuft kein Unity-Editor. Drei Skripte prüfen dort ohne
+  ihn: `tools/compile-check.py`, `tools/run-tests.py` und `tools/view-check.py`.
+  Sie brauchen den Ordner `Editor/Data` eines Unity 2022.3 und die SDK-Pakete.
+  Ob etwas im Editor wirklich funktioniert, zeigt erst der Import beim Nutzer.
 
 ## Veröffentlicht
 
@@ -48,6 +50,17 @@ Seit v3.3.0, jeweils mit Handoff:
   Liste jetzt über `VRCApi.Get`; jeder Batch-Upload schreibt eine `TIME`-Zeile
   ins Upload-Log, am Ende steht eine Zusammenfassung; neuer Knopf „Log" →
   `2026-11-13-avatarliste-und-zeitmessung.md`
+- **v4: technische Basis und erster Prototyp** (29. bis 31.12., `ce9868d` bis
+  `ed588ce`) → `2026-12-31-v4-basis-und-prototyp.md`
+  - Upload-Regeln in `Editor/Core`, ohne Unity und mit Tests. Der Batch arbeitet
+    einen gespeicherten Lauf ab, das SDK-Fenster kann geschlossen bleiben, und
+    „hochgeladen" heißt, dass VRChat die neue Datei ausliefert.
+  - Die Rechteabfrage beantwortet nur noch der Nutzer. Auto-Zustimmung und
+    „auto-accept SDK fixes" sind entfernt.
+  - Eigene Assembly (`.asmdef`).
+  - Neue Oberfläche in UI Toolkit mit Sharky, erreichbar über **New view**.
+    Prüfungen des SDK sind echt, Uploads darin nur simuliert. Bewertung gegen den
+    Brief: `project-memory/design/EVALUATION.md`.
 
 Nutzersicht dazu: `CHANGELOG.md`, Abschnitt `[Unreleased]`.
 
@@ -59,8 +72,8 @@ Nutzersicht dazu: `CHANGELOG.md`, Abschnitt `[Unreleased]`.
 | Paket von `2e74c29` | **nein** — `SdkCompat.cs` CS0246 | — |
 | `f7c5989` | laut Nutzer ja („Fehler scheint weg"), Editor.log nicht geprüft | nein |
 | Testpaket `a9d3ce4` (Onboarding, Varianten, alle Review-Fixes inkl. Select-Fix) | laut Nutzer ja: „läuft" auf SDK 3.10.6 / Unity 2022.3.22f1 (13.11., Editor.log nicht geprüft) | laut Nutzer geprüft und in Ordnung (13.11.): Onboarding-Karte samt Höhe, Variante anlegen (Outfit bleibt offen), Select auf Variante ohne ID leert die ID am Avatar, Batch mit nur einer Eigentumsabfrage. Ob mit `a9d3ce4` oder schon mit `6804917`, hat er nicht gesagt |
-
-| Avatar-Liste und Zeitmessung (nach `a9d3ce4`) | **nein** | **nein** |
+| Avatar-Liste und Zeitmessung (`6804917`) | offen, Rückmeldung steht aus | offen |
+| v4-Basis und Prototyp (ab `ce9868d`) | **nein** — kompiliert außerhalb von Unity gegen alle zwölf stabilen SDK-Versionen von 3.8.0 bis 3.10.7 | **nein** — 73 Tests der Regeln und 31 simulierte Abläufe der neuen Ansicht bestanden |
 
 Wichtig: Der 34-Outfit-Batch vom 26.09. (33/34 OK) lief auf dem **alten**
 geladenen Code, weil der Compile des Testpakets fehlgeschlagen war. Er belegt
@@ -68,26 +81,26 @@ nichts über den unveröffentlichten Stand.
 
 ## Vor dem nächsten Release
 
-1. Aktuelles Testpaket importieren, Console auf Compilerfehler prüfen.
-2. Sichtprüfung: Onboarding-Karte (über **?**), dabei auf die Höhe achten —
-   Kopf, Karte und Batch-Fußzeile lassen der Outfitliste bei normaler
-   Fensterhöhe möglicherweise wenig Platz. Varianten anlegen, Items ändern,
-   **Select** zwischen Outfit und Variante wechseln.
-3. Blueprint-ID am Avatar: **Select** auf eine Variante ohne ID → das Feld
-   „Blueprint ID" im Pipeline Manager ist leer; **Select** zurück auf das
-   Outfit → seine ID steht wieder drin. Die Zeile „Base Version" bleibt dabei
-   sichtbar und behält ihren Wert.
-4. Batch auf dem neuen Code wiederholen (es darf weiterhin nur **eine**
-   Eigentumsabfrage kommen); Variante per Express hochladen. Danach steht in
-   der Statusbox eine Zeile „Timing: …", und **Log** öffnet das Upload-Log mit
-   einer `TIME`-Zeile pro Upload. Zeigt eine Phase „?", hat das SDK das
-   Ereignis nicht gesendet — bitte melden.
-5. **☁ IDs** und **▾** drücken: Es muss die Liste der eigenen Avatare kommen.
-   Kommt eine Fehlermeldung, deren Wortlaut zurückmelden.
-6. Avatare in VRChat prüfen (vom Nutzer angekündigt).
-7. Erst dann, auf ausdrücklichen Auftrag: Versionsnummer (README-Kopfzeile
-   steht noch auf v3.3), `[Unreleased]` im Changelog abschließen, Paket, Tag,
-   Release, Wiki-Abgleich.
+Reihenfolge, vom Ungefährlichen zum Wichtigen. Ausführlich mit erwarteten
+Ergebnissen im Handoff `2026-12-31-v4-basis-und-prototyp.md`.
+
+1. Projekt sichern, Testpaket importieren, Console auf Compilerfehler prüfen.
+2. **New view** ansehen: Aussehen, Vorschaubilder, Fenstergrößen, eine Prüfung,
+   ein simulierter Upload. Dabei wird nichts gesendet.
+3. Ein einzelnes, unwichtiges Outfit hochladen, **bei geschlossenem SDK-Fenster**
+   nach einem Unity-Neustart. Kommt die Rechteabfrage? Steht danach „confirmed by
+   VRChat" da, und ist die neue Version in VRChat zu sehen?
+4. Rechteabfrage verneinen, einen Batch abbrechen, ein Outfit mit bekanntem Fehler
+   mitlaufen lassen.
+5. Express mit einem neuen Outfit.
+6. Batch mit wenigen Outfits, dann mit allen 34. Vorher kommen bis zu 34
+   Rückfragen, danach läuft er allein. Die `TIME`-Zeilen im Upload-Log entscheiden,
+   wo sich bei der Upload-Zeit etwas lohnt.
+7. **☁ IDs** und **▾** drücken: Es muss die Liste der eigenen Avatare kommen.
+8. Avatare in VRChat prüfen (vom Nutzer angekündigt).
+9. Erst dann, auf ausdrücklichen Auftrag: Versionsnummer, `[Unreleased]` im
+   Changelog abschließen, „Unreleased"-Hinweise in Wiki und `Deutsch.md`
+   auflösen, Paket, Tag, Release, Wiki-Abgleich.
 
 ## Bekannte offene Punkte
 
@@ -95,6 +108,20 @@ nichts über den unveröffentlichten Stand.
   auch eine, die das Tool keinem Outfit zuordnen kann (etwa von einem Upload
   vor der Tool-Nutzung). Die wird in die Console geschrieben und ist per
   Strg+Z wieder holbar, steht danach aber nicht mehr im Inspector.
+- **Nichts von der v4-Arbeit lief bisher in Unity.** Am wichtigsten sind die
+  Annahmen über das SDK, die aus seinem Quelltext stammen: Builder ohne sichtbares
+  Fenster, Anmeldung ohne Fenster, Prüfungen aus der neuen Ansicht, die
+  ausgelieferte Datei als Beweis für einen Upload.
+- **Eine Rechteabfrage pro Avatar und Unity-Sitzung.** Bei 34 Outfits sind das 34
+  Klicks am Anfang des ersten Batches. Der Brief verlangt das so, und das SDK
+  bietet keinen Weg, mehrere auf einmal zu beantworten.
+- **Bei einem Fehler des SDK oder des Netzes fragt der Batch, ob er weitermachen
+  soll, und wartet auf die Antwort.** Über Nacht bliebe er dort stehen. Prüffehler
+  einzelner Outfits halten ihn nicht auf. Mögliche Abhilfe: eine Einstellung „ohne
+  Rückfrage weitermachen".
+- **Die neue Ansicht ersetzt die klassische noch nicht.** Was fehlt, steht in
+  `project-memory/design/EVALUATION.md`. Echte Uploads aus ihr sind der nächste
+  Schritt, aber erst, wenn Punkt 2 und 3 oben in Ordnung sind.
 - **„☁ IDs" und ▾ sind repariert, aber noch nie gelaufen.** Bis zum 13.11.
   riefen sie `VRCApi.GetAvatars` auf, das es in keinem SDK gibt. Die neue
   Abfrage ist aus dem SDK-Quelltext abgeleitet (`SDK_NOTES.md`), ob der Server
@@ -103,15 +130,16 @@ nichts über den unveröffentlichten Stand.
   gemessen. Was die Messung ergibt, entscheidet über die nächsten Schritte bei
   der Upload-Zeit (Outfits vor dem Build ausblenden, Upload und Build
   überlappen, unnötiges Szenenspeichern).
-
-- Kein `.asmdef`, keine Tests, keine CI — siehe Abschnitt Umgebung.
+- Keine CI. Die Prüfungen in `tools/` laufen nur von Hand, weil sie Unitys
+  Compiler und die SDK-Pakete brauchen.
 - Identität über Namen: Umbenennen eines Outfits verliert seine Einstellungen
   und versteckt seine Varianten (Dry Run warnt). Varianten sind nicht
   umbenennbar, nur entfernen und neu anlegen.
-- `OutfitBatchUploader.cs` (rund 2150 Zeilen) mischt GUI, Batch-Ablauf und
-  Scroll-Animation.
-- Die Schleife des Upload-All-Gates ist nicht gegen einen Domain Reload
-  zwischen zwei Express-Setups gesichert.
+- `OutfitBatchUploader.cs` (rund 1.550 Zeilen) enthält noch die ganze klassische
+  Ansicht samt Scroll-Animation. Der Batch-Ablauf steht seit v4 daneben in
+  `OutfitBatchRun.cs`.
+- Express ist noch kein `UploadRun`. Die Schleife des Upload-All-Gates ist nicht
+  gegen einen Domain Reload zwischen zwei Express-Setups gesichert.
 - ↺ (`ScanScene`) klappt weiterhin alle Zeilen zu; nur `RebuildOutfitList`
   erhält den Aufklapp-Zustand.
 - Kleineres: `FlushScene` speichert die Szene bei jedem Upload,
@@ -122,16 +150,22 @@ nichts über den unveröffentlichten Stand.
 `python3 tools/build-unitypackage.py <ziel.unitypackage>` baut das Paket aus
 einem sauberen Arbeitsbaum (braucht nur Python 3 und git) und gibt Assetzahl,
 Größe und SHA-256 aus. Derselbe Commit ergibt bei gleicher Python-/zlib-Version
-dieselben Bytes. Das Format ist am veröffentlichten v3.3.0-Asset abgeglichen. Ein `.unitypackage` ist ein
-gzip-Tar mit je Asset einem Ordner `<GUID>/` (GUID aus der `.meta`), darin
-`asset` (fehlt bei Ordnern), `asset.meta` und `pathname` (Zielpfad ohne
-Zeilenumbruch am Ende). Zielpfad ist das historische Doppelordner-Layout
+dieselben Bytes. Das Format ist am veröffentlichten v3.3.0-Asset abgeglichen. Ein
+`.unitypackage` ist ein gzip-Tar mit je Asset einem Ordner `<GUID>/` (GUID aus der
+`.meta`), darin `asset` (fehlt bei Ordnern), `asset.meta` und `pathname` (Zielpfad
+ohne Zeilenumbruch am Ende). Zielpfad ist das historische Doppelordner-Layout
 `Assets/VRChat-outfit-batch-uploader-3.0.0/VRChat-outfit-batch-uploader-2.0.0/…`,
 damit ein Import bestehende Installationen über die GUIDs an Ort und Stelle
-aktualisiert. Enthalten: `Editor/` samt `Sounds/`, `Wiki/`, `LICENSE`,
-`README.md`, `CHANGELOG.md` (34 Assets). Nicht enthalten: `AGENTS.md`,
-`PROJECT_STATE.md`, `PROMO_KIT.md`, `project-memory/`, `tools/` und jeder
-projektspezifische Zustand.
+aktualisiert. Enthalten: alles unter `Editor/`, `Wiki/`, `LICENSE`, `README.md`,
+`CHANGELOG.md`. Nicht enthalten: `AGENTS.md`, `PROJECT_STATE.md`, `PROMO_KIT.md`,
+`project-memory/`, `tools/`, `Tests~/` und jeder projektspezifische Zustand.
+
+**Vorwärts** genügt der Import: Seit v3.3.0 ist keine Datei weggefallen und keine
+GUID geändert. **Zurück** auf ein Paket von vor v4 muss zuerst der Pluginordner in
+Unity gelöscht werden. Ein Import löscht nichts, und mit den neuen Dateien daneben
+kompiliert der alte Stand nicht (nachgeprüft: 8 Fehler, ohne sie keiner). Die
+Einstellungen liegen in `ProjectSettings/` und bleiben dabei erhalten, ihr Format
+hat sich nicht geändert.
 
 ## Handoffs
 
@@ -145,4 +179,6 @@ projektspezifische Zustand.
 - `2026-09-27-outfit-varianten.md`
 - `2026-11-13-review-fixes.md`
 - `2026-11-13-avatarliste-und-zeitmessung.md`
-- Nachschlagewerk, kein Handoff: `project-memory/SDK_NOTES.md`
+- `2026-12-31-v4-basis-und-prototyp.md`
+- Nachschlagewerke, keine Handoffs: `project-memory/ARCHITECTURE_MAP.md`,
+  `project-memory/SDK_NOTES.md`, `project-memory/design/EVALUATION.md`

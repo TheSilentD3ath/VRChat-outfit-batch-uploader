@@ -5,25 +5,47 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Detailed release
 
 ## [Unreleased]
 
+Not released. Parts marked with ° were tried in Unity in November, before the changes to the upload. Everything else has only been compiled and tested outside of Unity.
+
 ### Added
-- First-run guide for new users: a card in the window walks through choosing the avatar, creating the Outfits and Items objects (one click, undoable), adding the first outfit and connecting it to VRChat. Steps tick themselves off as you work; skippable, and the **?** in the header brings it back. People who have used the tool before never see it.
+- ° First-run guide for new users: a card in the window walks through choosing the avatar, creating the Outfits and Items objects (one click, undoable), adding the first outfit and connecting it to VRChat. Steps tick themselves off as you work; skippable, and the **?** in the header brings it back. People who have used the tool before never see it.
 - One-time tips next to Items, Batch Upload and the VRAM counter, for new users after the guide.
-- Outfit variants: upload the same outfit several times with different items, each as its own avatar with its own Blueprint ID (`Outfit – Variant`). Variants share blendshapes, FaceEmo and platforms with their outfit; the dry run warns when renaming an outfit hides its variants.
+- ° Outfit variants: upload the same outfit several times with different items, each as its own avatar with its own Blueprint ID (`Outfit – Variant`). Variants share blendshapes, FaceEmo and platforms with their outfit; the dry run warns when renaming an outfit hides its variants.
 - VRAM counter splits body, outfit and items; texture optimization can optionally include the shared body textures (off by default, always confirmed).
 - Dry run warns when two avatars in the scene share a name (their settings would overwrite each other).
-- Upload timing: every batch upload writes a `TIME` line to the upload log showing how long activating, saving, building and uploading took and how large the file was; a batch ends with a summary of where the time went. A **Log** button next to Dry run opens the upload log.
+- Upload timing: every confirmed batch upload writes a `TIME` line to the upload log showing how long activating, saving, building, uploading and confirming took and how large the file was; a batch ends with a summary of where the time went. A **Log** button next to Dry run opens the upload log.
+- **New view (preview):** a first version of the next interface, in English and German, with Sharky as its status indicator. It runs the SDK's own checks before an upload, names the affected object, offers the SDK's corrections with their scope, shows what holds the performance rank back, and reviews a batch before it starts. Uploads in it are only simulated. The classic view stays the default and does the real ones.
+- Tests for the upload rules and checks for the new view that run without opening Unity (`tools/`, `Tests~/`).
+
+### Changed
+- Batch and Express work with the VRChat SDK panel closed. Only signing in for the first time needs it. A panel you open stays yours, also during a batch.
+- The SDK's question about upload rights is always answered by you. A batch asks for all avatars before the first upload; a no means that outfit is not uploaded.
+- "Uploaded" now means that VRChat serves the new file. The tool asks after every upload and shows what it cannot find out as **Not confirmed**. Such an upload is never repeated automatically.
+- Uploads that the SDK's validation stops name its reasons, not only "Avatar validation failed".
+- When a batch ends, the scene goes back to the outfit that was active before.
+- A missing Blueprint ID is a note in the dry run, not a problem: Express can create the avatar.
+- The plugin is an assembly of its own (`ShiroTools.OutfitBatchUploader.Editor`). Other scripts in the project no longer cause it to be compiled again. It compiles with every VRChat SDK from 3.8.0 to 3.10.7; v3.3.0 needs 3.8.1 or newer.
+
+### Removed
+- **Auto-confirm copyright dialog**: the question is yours to answer.
+- **Auto-accept SDK fixes**: it looked for the SDK's corrections in the wrong place and never applied any.
 
 ### Fixed
+- An upload that never arrived could be logged as `OK`, because the SDK reports success after a time-out while sending.
+- A script reload while a file was being sent could send it a second time. Express could create a second avatar in that case.
+- Selecting another avatar during a batch made it go on with that avatar's outfits. The avatar is now locked while a batch runs.
+- Cancelling a batch showed "0/0 uploads finished" instead of what had been uploaded.
+- While waiting for the SDK after a script reload, the Console filled with errors.
+- Express reported success when no new avatar had been created.
+- Closing the VRChat SDK panel during an Express upload cancelled the upload.
 - **☁ IDs** and the **▾** avatar picker never returned any avatars: they relied on an SDK function that does not exist in any SDK version. They now load the account's avatars through the SDK's public request API, and only ever offer avatars the logged-in account owns.
 - Closing the window cancels a running batch; docking or a domain reload no longer breaks it.
 - Express quiet mode survives a domain reload.
 - Text fields for outfits parent, items parent, Blueprint ID and base version no longer save and rebuild on every keystroke.
 - Switching avatars clears the previous avatar's drafts and cached values.
-- Fetch-my-avatars reports an unsupported SDK instead of silently returning nothing.
 - Texture memory leak in the outfit list background; faster texture scanning.
-- **Select** on an outfit or variant without a Blueprint ID left the previously active outfit's ID on the avatar, so an upload from the VRChat SDK window overwrote that other avatar. The ID is now cleared in that case (undoable; an ID no outfit uses is written to the Console). The Base Version row stays available while the avatar has no ID.
+- ° **Select** on an outfit or variant without a Blueprint ID left the previously active outfit's ID on the avatar, so an upload from the VRChat SDK window overwrote that other avatar. The ID is now cleared in that case (undoable; an ID no outfit uses is written to the Console). The Base Version row stays available while the avatar has no ID.
 - Upload errors whose text merely contains "rig" (as in "copyright" or "right") are no longer mistaken for avatar validation errors and skipped without asking.
-- The copyright pre-consent no longer depends on an SDK class at compile time: if a VRChat SDK update moves or removes it, only that convenience switches off instead of the whole tool failing to compile.
 
 ## [3.3.0] — 2026-08-23 — UI & Backend Optimization
 

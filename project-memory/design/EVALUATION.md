@@ -10,7 +10,7 @@ State of 30 December 2026, commit `70c319d`. The brief is in `AGENTS.md`
   with the keyboard alone. The upload at the end is played through, nothing is
   built or sent.
 - **Nothing has been seen in Unity yet.** The code compiles against Unity
-  2022.3.22f1 and three SDK versions. Whether it looks and behaves the same in
+  2022.3.22f1 and twelve SDK versions. Whether it looks and behaves the same in
   the editor is open.
 - **It does not replace the classic view yet.** Both work on the same outfits,
   the same queue and the same files, so switching between them loses nothing.
@@ -28,7 +28,7 @@ figures in them are sample data.
 | | What | How |
 | --- | --- | --- |
 | **Demonstrated in Unity** | Nothing | |
-| **Demonstrated outside Unity** | The plugin compiles without errors or warnings against SDK 3.8.0, 3.10.6 and 3.10.7 | `tools/compile-check.py`, real Unity and SDK assemblies |
+| **Demonstrated outside Unity** | The plugin compiles without errors or warnings against all twelve stable SDK versions from 3.8.0 to 3.10.7 | `tools/compile-check.py`, real Unity and SDK assemblies |
 | | The rules for upload, verdict, status, checks and texts: 73 tests | `tools/run-tests.py`, the real code |
 | | Every line of the style sheet is accepted: 369 rules, 970 properties | `tools/view-check.py style`, Unity's own parser and validator |
 | **Simulated** | 31 workflows with 207 expectations | `tools/view-check.py flows` |

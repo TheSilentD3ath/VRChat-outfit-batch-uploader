@@ -52,13 +52,36 @@ Switching the Unity build target forces a **domain reload** (scripts recompile, 
 - If an outfit disappears after the queue is created, it is recorded as failed rather than counted as a successful upload.
 - Queue and resume state are cleaned up after completion or cancellation.
 
+## What changes after v3.3.0
+
+> Unreleased — not part of v3.3.0 and not yet tested inside Unity. See the *Unreleased* section of the changelog.
+
+**The SDK panel can stay closed.** Batch and Express use the login the SDK has stored. Only signing in for the first time needs the panel. You can open and close it at any time, also during a batch.
+
+**You answer the SDK's question about upload rights yourself.** The SDK asks it once per avatar and Unity session. A batch collects all questions before the first upload and then runs on its own. If you answer no, that outfit is not uploaded. v3.3.0 confirmed this question for you; that option is gone.
+
+**"Uploaded" means that VRChat has the new file.** The SDK can report success although nothing new arrived, for example after a time-out. The tool therefore asks VRChat after every upload. Each one ends with one of these results:
+
+| Result | Meaning | What you can do |
+| --- | --- | --- |
+| Uploaded | VRChat serves the new version. | |
+| Failed | The new version did not arrive. The reason is shown. | Correct it, then **Retry failed** |
+| Blocked by checks | The SDK's validation stopped it. Its own text is shown. | Correct it, then **Retry failed** |
+| Rights not confirmed | The SDK's question was answered with no. | **Retry failed** asks again |
+| Cancelled | The batch was stopped before this upload was through. | **Retry failed** |
+| Not confirmed | Nobody knows whether the new version arrived. | Look at the avatar on VRChat first |
+
+An upload that is not confirmed is never repeated automatically and is not part of **Retry failed**. The same applies when Unity reloads its scripts while a file is being sent: the tool then looks on VRChat instead of sending it again.
+
+**A batch stays with its avatar.** The avatar cannot be changed in the window while a batch runs. At the end the scene goes back to the outfit that was active before.
+
 ## Upload log and timing
 
 > Unreleased — not part of v3.3.0. See the *Unreleased* section of the changelog.
 
 Every upload is recorded in `ProjectSettings/ShiroOutfit_upload.log`. The **Log** button next to **Dry run** opens it.
 
-Besides the result (`OK` / `FAIL`), each batch upload writes a `TIME` line showing where its time went:
+Every line has the time and `OK`, `FAIL`, `SKIP` (blocked, declined or cancelled) or `CHECK` (not confirmed, please look on VRChat). Each confirmed batch upload also writes a `TIME` line showing where its time went:
 
 | Phase | What it covers |
 | --- | --- |
@@ -68,6 +91,7 @@ Besides the result (`OK` / `FAIL`), each batch upload writes a `TIME` line showi
 | `build` | the SDK processing the avatar and packing its file |
 | `upload` | the SDK sending the file |
 | `sdk other` | the SDK's checks before the build and its refresh afterwards |
+| `check` | asking VRChat whether the new version arrived |
 | `tool wait` | this tool's own fixed pauses |
 
 `file` is the size of the uploaded avatar file. A platform switch gets its own `TIME` line. When the batch ends, a summary with the average and share of each phase is written to the log and the Unity Console, and one line of it appears in the status box.

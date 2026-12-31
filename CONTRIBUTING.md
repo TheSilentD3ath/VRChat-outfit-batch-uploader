@@ -17,6 +17,22 @@ Contributions are welcome, including during the release pause. The maintainer pr
 - Respect VRChat's rules, asset licenses and the MIT license. Keep copyright and attribution notices. A contribution must be yours to submit under the project's license.
 - Be respectful. Spam, harassment, deliberately misleading reports and unreviewable bulk changes are not accepted.
 
+### Checks without opening Unity
+
+Three scripts find many mistakes before Unity is started. They need Python 3 and the `Data` folder of a Unity 2022.3 editor. None of them opens a project for writing or contacts a server.
+
+```
+python3 tools/compile-check.py --unity <Editor/Data> --project <UnityProject>
+python3 tools/run-tests.py     --unity <Editor/Data>
+python3 tools/view-check.py    --unity <Editor/Data>
+```
+
+- `compile-check.py` compiles the plugin against your Unity and VRChat SDK, following Unity's own rules.
+- `run-tests.py` tests the rules in `Editor/Core`, among them what counts as uploaded. Add a test when you change one.
+- `view-check.py` plays through the new view (`Editor/Studio`) with mouse and keyboard, and checks its style sheet and contrast. It also needs Node.js with Playwright.
+
+They do not replace a test in Unity, and so far they have only been run on Linux. Which file is responsible for what is described in [`project-memory/ARCHITECTURE_MAP.md`](project-memory/ARCHITECTURE_MAP.md) (German).
+
 ### AI-assisted contributions
 
 The maintainer uses Claude and may use other AI tools for bug discovery, code analysis, refactoring and development assistance. Contributions using AI are welcome under the same quality bar. Disclose meaningful AI involvement in the PR and describe what you personally reviewed and tested. Do not submit generated changes you cannot explain or verify. Never send secrets, private avatar assets or personal data to an AI service. Human review and appropriate Unity testing are required before release; do not represent untested work as verified.
@@ -37,6 +53,22 @@ Beiträge sind auch während der Release-Pause willkommen. Sicherheit, vorhersag
 - Keine versteckten Netzwerkzugriffe, Telemetrie, Datensammlung, verschleierten Payloads, unerwarteten Downloads, destruktiven Voreinstellungen, Berechtigungsumgehungen oder unnötigen Abhängigkeiten. Sicherheitsrelevante Änderungen vorab offen begründen.
 - VRChat-Regeln, Asset-Lizenzen, MIT-Lizenz und Urheberrechtshinweise respektieren. Nur Beiträge einreichen, für die die notwendigen Rechte vorliegen.
 - Respektvoll bleiben; Spam, Belästigung, irreführende Meldungen und nicht nachvollziehbare Massenänderungen werden nicht akzeptiert.
+
+### Prüfungen ohne Unity
+
+Drei Skripte finden viele Fehler, bevor Unity gestartet wird. Sie brauchen Python 3 und den Ordner `Data` eines Unity-2022.3-Editors. Keines davon schreibt in ein Projekt oder spricht mit einem Server.
+
+```
+python3 tools/compile-check.py --unity <Editor/Data> --project <UnityProject>
+python3 tools/run-tests.py     --unity <Editor/Data>
+python3 tools/view-check.py    --unity <Editor/Data>
+```
+
+- `compile-check.py` übersetzt das Plugin gegen dein Unity und dein VRChat SDK, nach Unitys eigenen Regeln.
+- `run-tests.py` testet die Regeln in `Editor/Core`, auch die Regel, was als hochgeladen gilt. Wer eine ändert, ergänzt einen Test.
+- `view-check.py` spielt die neue Ansicht (`Editor/Studio`) mit Maus und Tastatur durch und prüft Stylesheet und Kontraste. Dafür braucht es zusätzlich Node.js mit Playwright.
+
+Einen Test in Unity ersetzen sie nicht, und gelaufen sind sie bisher nur unter Linux. Welche Datei wofür zuständig ist, steht in [`project-memory/ARCHITECTURE_MAP.md`](project-memory/ARCHITECTURE_MAP.md).
 
 ### KI-gestützte Beiträge
 

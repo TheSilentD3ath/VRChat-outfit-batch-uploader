@@ -1,9 +1,11 @@
 # VRChat-SDK: was das Tool davon benutzt
 
-Stand: 13. November 2026. Aus den SDK-Paketen selbst gelesen, nicht aus der
+Stand: 31. Dezember 2026. Aus den SDK-Paketen selbst gelesen, nicht aus der
 Erinnerung: `com.vrchat.base` und `com.vrchat.avatars` in den Versionen 3.3.0,
-3.4.0, 3.5.0, 3.6.0, 3.7.0, 3.7.6 (nur base), 3.8.0, 3.8.1, 3.9.0, 3.10.0 und
-3.10.6 (aktuell). Nichts davon ist in Unity kompiliert oder ausgeführt.
+3.4.0, 3.5.0, 3.6.0, 3.7.0, 3.7.6 (nur base) und alle zwölf stabilen von 3.8.0
+bis 3.10.7. Gegen diese zwölf kompiliert das Tool mit `tools/compile-check.py`
+ohne Fehler und Warnungen. In Unity ausgeführt ist davon nichts, solange es hier
+nicht dabeisteht.
 
 ## Assemblies
 
@@ -54,19 +56,123 @@ Namespace `VRC.SDKBase`, nicht in `VRC.Core` oder `…Editor.Api`.
   `CreateAvatarRecord`, `DeleteAvatar`, `GetAvatarStyles`. Signatur in 3.10.6
   (über die Versionen nicht verglichen):
   `UpdateAvatarImage(string id, VRCAvatar data, string pathToImage, Action<string, float> onProgress = null, CancellationToken cancellationToken = default)`.
-- `VRCCopyrightAgreement`: **erst ab 3.8.0**. `public static class`, darin
-  `internal static async Task<bool> Agree(string contentId)` (passt zum
-  Reflection-Aufruf in `SdkCompat`). In 3.7.6 kommt der Name in beiden Paketen
-  weder im Quelltext noch in einer DLL vor. Das veröffentlichte Tool v3.3.0 mit
-  `typeof(VRCCopyrightAgreement)` kompiliert unter SDK < 3.8.0 also gar nicht.
+- `VRCCopyrightAgreement`: in 3.8.0 `internal`, **ab 3.8.1** `public static`
+  mit dem öffentlichen `CheckCopyrightAgreement` (siehe „Rechteabfrage"). In
+  3.7.6 kommt der Name in beiden Paketen weder im Quelltext noch in einer DLL
+  vor. Das veröffentlichte Tool v3.3.0 mit `typeof(VRCCopyrightAgreement)`
+  kompiliert deshalb erst ab 3.8.1 (nachgeprüft: 3.8.0 bricht mit CS0122 ab, 3.8.1
+  geht).
 - `IVRCSdkBuilderApi` hat in 3.10.6 öffentliche Ereignisse `OnSdkBuildStart/Progress/
   Finish/Success/Error`, `OnSdkUploadStart/Progress/Finish/Success/Error` sowie
   `BuildState`, `UploadState`, `CancelUpload()`.
 
-**Folgerung Mindestversion:** `com.vrchat.avatars >= 3.8.0`. Wirklich
-ausgeführt ist das Tool nur auf der Version des Nutzers: **3.10.6** mit Unity
-2022.3.22f1 (Testpaket `a9d3ce4` läuft dort laut Nutzer, 13.11.). Das ist
-dieselbe Version, aus der die Angaben in dieser Datei stammen.
+**Folgerung Mindestversion:** `com.vrchat.avatars >= 3.8.0`. Alle Namen, die
+`SdkCompat.cs` per Reflection sucht, gibt es in allen zwölf Versionen von 3.8.0
+bis 3.10.7. Einzige Ausnahme ist `CheckCopyrightAgreement` in 3.8.0, dort fragt das
+SDK erst beim Hochladen. Wirklich ausgeführt ist das Tool nur auf der Version
+des Nutzers: **3.10.6** mit Unity 2022.3.22f1 (Testpaket `a9d3ce4`, 13.11.).
+
+## Builder und SDK-Fenster
+
+- `VRCSdkControlPanel.TryGetBuilder` braucht **irgendeine** Instanz von
+  `VRCSdkControlPanel`, kein sichtbares Fenster. Die Builder entstehen beim
+  ersten Aufruf. Ohne Instanz schreibt jeder Aufruf einen Fehler in die Console,
+  deshalb sieht `SdkCompat.TryGetBuilder` vorher nach.
+- Der Konstruktor setzt `VRCSdkControlPanel.window = this`. `CreateGUI` läuft
+  erst, wenn Unity das Fenster zeigt. Bauen und Hochladen benutzen kein
+  Bedienelement des Fensters (gelesen in 3.8.0 und 3.10.6).
+- `EditorWindow.GetWindow` übernimmt eine vorhandene, nicht gezeigte Instanz.
+  Öffnet der Nutzer das Fenster über das Menü, wird also genau die versteckte
+  Instanz sichtbar. Es gibt nie zwei.
+- **Folgerung:** Während eines Laufs hält `SdkCompat.HoldPanel()` bei
+  geschlossenem Fenster eine Instanz, die nie gezeigt wird. Ein Fenster des
+  Nutzers bleibt unberührt. Vor einem Script Reload wird die Instanz verworfen.
+- Ohne eigenes `CancellationToken` hängt ein Upload am Fenster und an der Szene:
+  Wird eins von beiden geschlossen, bricht das SDK ihn ab und kehrt ohne Fehler
+  zurück. Das Tool übergibt deshalb immer ein eigenes.
+- Das sichtbare Fenster leert `pipelineManager.blueprintId`, wenn VRChat den
+  Avatar nicht kennt oder er einem anderen Konto gehört.
+
+## Anmeldung
+
+Das SDK lädt die gespeicherte Anmeldung erst, wenn sein Fenster gezeigt wird.
+`SdkCompat.RestoreLoginAsync` geht denselben Weg ohne Fenster:
+`API.SetOnlineMode`, `ConfigManager.RemoteConfig.Init`, `ApiCredentials.Load`,
+`APIUser.InitialFetchCurrentUser`. Die Anmeldedaten bleiben im SDK. Nur für das
+allererste Anmelden braucht es das Fenster.
+
+## Rechteabfrage
+
+- Das SDK fragt **einmal pro Avatar und Editor-Sitzung**. Gemerkt wird das auf
+  dem Server und im SessionState
+  (`VRCSdkControlPanel.CopyrightAgreement.ContentList`).
+- Hat das Fenster schon Bedienelemente (`builder-panel`/`section-3`), erscheint
+  die Frage darin. Sonst kommt ein Unity-Dialog. Der Text nennt den Avatar in
+  beiden Fällen nicht, deshalb zeigt das Tool vorher, um welches Outfit es geht.
+- `CheckCopyrightAgreement` ist seit 3.8.1 öffentlich. Es braucht einen
+  `PipelineManager` mit ID, das Tool nimmt dafür ein vorübergehendes,
+  unsichtbares Objekt.
+- **Regel aus `AGENTS.md`:** Das Tool beantwortet die Frage nie. Ein Nein führt
+  nie zu einem Upload.
+
+## Was „Erfolg" beim SDK heißt
+
+Das SDK meldet auch dann Erfolg, wenn nichts Neues angekommen ist:
+
+- Läuft beim Senden eine Zeitgrenze von 30 Sekunden ab, wird der Fehler
+  verschluckt, und `BuildAndUpload` kehrt normal zurück.
+- Scheitert ein später Schritt des Hochladens, bleibt die alte Datei. Das
+  Erfolgsereignis kommt trotzdem.
+- Im Dry-Run-Zustand des SDK kehrt der Aufruf still zurück.
+- Ein Abbruch ist eine gewöhnliche `UploadException("Request Cancelled")` mit
+  innerer `TaskCanceledException`.
+
+**Folgerung:** Zeuge ist VRChat. Das Tool liest vor und nach dem Upload, welche
+Datei der Avatar für die Plattform ausliefert
+(`GetLatestAssetUrlForCurrentPlatform`). Nur eine neue Datei heißt
+„hochgeladen". Lässt sich das nicht klären, heißt es „nicht bestätigt" und wird
+nie von selbst wiederholt. `VRCApi.GetAvatar` antwortet ohne
+`forceRefresh: true` möglicherweise aus dem Zwischenspeicher des SDK.
+
+`ApiErrorException.ErrorMessage` enthält VRChats Begründung, `Message` nennt nur
+den Typ.
+
+## Prüfungen des SDK
+
+- `BuilderException("Avatar validation failed")` nennt keinen Grund. Die Gründe
+  stehen nur in privaten Dictionaries des Fensters (`GUIErrors`, `GUIWarnings`,
+  `GUIInfos`, `GUILinks`, `GUIStats`). Daher kamen die Fehler ohne Erklärung im
+  34er-Batch vom 26.09.
+- Geprüft wird nur, was in der Szene aktiv ist. Werkzeuge, die beim Bauen
+  eingreifen (VRCFury, Modular Avatar), sind dann noch nicht gelaufen.
+- 20 Prüfungen bieten eine Korrektur an. Einige entfernen oder wandeln
+  Komponenten um, ändern Import-Einstellungen gemeinsam benutzter Dateien oder
+  haben kein Undo. Welche was tut, steht in `Editor/Core/SdkMessages.cs`. Eine
+  unbekannte Prüfung behält den Text des SDK und den Hinweis, dass der Umfang
+  ihrer Korrektur unbekannt ist.
+- Die 44 bekannten Meldungen gibt es wörtlich in 3.10.6 und 3.10.7. In 3.8.0
+  fehlen acht, das schadet nicht.
+
+## Leistungswerte
+
+Die Schnittstelle ist öffentlich und in 3.8.0, 3.10.6 und 3.10.7 gleich, bis auf
+zusätzliche Kategorien. Alles unterhalb eines Objekts mit dem Tag `EditorOnly`
+zählt nicht mit. Der Gesamtrang ist der schlechteste Einzelrang. Gruppen von
+Constraints frischt erst die Prüfung des SDK auf, deshalb wird direkt danach
+gemessen.
+
+## Neue Avatare (3.10.6)
+
+- `ReserveAvatarId` legt den Eintrag auf VRChat an und schreibt die ID an den
+  Avatar. Scheitert der Bau oder wird die Rechtefrage verneint, löscht das SDK
+  beides wieder.
+- Scheitert erst das **Hochladen**, bleiben ein leerer Eintrag und seine ID
+  zurück. Ein zweiter Versuch gilt dann als Aktualisierung und setzt kein
+  Vorschaubild. Verlässlich weiterverwenden lässt sich der Eintrag nicht.
+- `CreateNewAvatar` kehrt ohne Fehler zurück, wenn eine Datei-Adresse leer ist.
+  Das SDK meldet auch dann Erfolg.
+- **Folgerung:** Express entscheidet nach der Antwort von VRChat, ob es den
+  neuen Avatar gibt, und legt nach einem Script Reload keinen zweiten an.
 
 ## Befund: `VRCApi.GetAvatars` gibt es nicht
 
@@ -112,21 +218,15 @@ Bau- und Upload-Dauer getrennt zu messen. Erst messen, wie sich die rund 2:36
 pro Outfit aufteilen; davon hängt ab, ob sich ein Upload im Hintergrund während
 des nächsten Builds lohnt. Ob das SDK das verträgt, ist ungeprüft.
 
-## Entwurf für die eigene Assembly (noch nicht eingecheckt)
+## Eigene Assembly und Paket
 
-```json
-{
-  "name": "ShiroTools.OutfitBatchUploader.Editor",
-  "rootNamespace": "ShiroTools",
-  "references": ["VRC.SDKBase", "VRC.SDKBase.Editor", "VRC.SDK3A", "VRC.SDK3A.Editor"],
-  "includePlatforms": ["Editor"],
-  "overrideReferences": false,
-  "autoReferenced": false
-}
-```
+`Editor/ShiroTools.OutfitBatchUploader.Editor.asmdef` (seit `6abfba9`)
+referenziert genau die vier Assemblies aus der Tabelle oben, mit
+`overrideReferences: false` und `autoReferenced: false`. Unity übersetzt das
+Tool damit getrennt vom Rest des Projekts.
 
-Paket: `com.shirotools.outfit-batch-uploader` (vom Nutzer bestätigt),
-`vpmDependencies: { "com.vrchat.avatars": ">=3.8.0" }`, Unity 2022.3.
+Das VCC-Paket steht noch aus: `com.shirotools.outfit-batch-uploader` (vom Nutzer
+bestätigt), `vpmDependencies: { "com.vrchat.avatars": ">=3.8.0" }`, Unity 2022.3.
 
 ## So lässt es sich wiederholen
 
@@ -135,4 +235,6 @@ Paket: `com.shirotools.outfit-batch-uploader` (vom Nutzer bestätigt),
 - Zips: `https://github.com/vrchat/packages/releases/download/<Version>/com.vrchat.<base|avatars>-<Version>.zip`,
   SHA-256 steht in der Liste (`zipSHA256`). Der Nutzer hat das Lesen von
   `vrchat/packages` am 13.11. ausdrücklich erlaubt.
-- Die Zips nicht entpacken, nur lesen (`.asmdef`, `.cs`, `.dll.meta`).
+- Zum Nachschlagen die Zips nicht entpacken, nur lesen (`.asmdef`, `.cs`,
+  `.dll.meta`). Für `tools/compile-check.py --packages` müssen beide Pakete einer
+  Version entpackt sein, außerhalb des Repos und samt ihren DLLs.

@@ -11,7 +11,7 @@ Kostenloses, quelloffenes Unity-Editor-Tool für VRChat-Creator, die mehrere Out
 
 ## 01 / Installation und Voraussetzungen
 
-Unity 2022.3.x, VRChat Avatars SDK über den Creator Companion sowie die benötigten Unity-Buildmodule für Windows, Android oder iOS. Das veröffentlichte Unity-Paket importieren oder den Ordner mit `Editor/` nach `Assets/` kopieren. Doppelte Installationen vermeiden. Öffnen über **Tools → Shiro → Outfit Batch Uploader**. Im VRChat SDK Control Panel anmelden und dieses geöffnet lassen. VRCFury und FaceEmo sind optional; FaceEmo benötigt Modular Avatar. Thry's Avatar Performance Tools muss für den integrierten Optimierer nicht installiert sein.
+Unity 2022.3.x, VRChat Avatars SDK ab 3.8.1 über den Creator Companion sowie die benötigten Unity-Buildmodule für Windows, Android oder iOS. Das veröffentlichte Unity-Paket importieren oder den Ordner mit `Editor/` nach `Assets/` kopieren. Doppelte Installationen vermeiden. Öffnen über **Tools → Shiro → Outfit Batch Uploader**. Im VRChat SDK Control Panel anmelden und dieses geöffnet lassen. VRCFury und FaceEmo sind optional; FaceEmo benötigt Modular Avatar. Thry's Avatar Performance Tools muss für den integrierten Optimierer nicht installiert sein.
 
 ## 02 / Avatar einrichten
 
@@ -24,6 +24,29 @@ Unter dem Avatar einen konfigurierbaren Container `Outfits` mit einem direkten K
 **Select** aktiviert ein Outfit ohne Upload. Bei v3.3.0 insbesondere bei einem Outfit ohne ID vor einem manuellen SDK-Upload die PipelineManager-ID kontrollieren. **Upload** lädt ein vorhandenes Outfit hoch. **Express** legt einen neuen Avatar mit den Standardwerten an und speichert dessen ID. **Advanced** erlaubt eine vorherige Kontrolle von Name, Beschreibung, Tags, Sichtbarkeit und Thumbnail. Automatische SDK-Fixes und Dialogbehandlung sind versionsabhängig und erfolgen nach bestem Bemühen. Die Verantwortung für Content-Warnungen und Nutzungsrechte verbleibt beim Nutzer.
 
 Mit **Include in batch** die gewünschten Outfits auswählen, **Dry Run** prüfen und **Upload All** starten. Neue Outfits werden zunächst auf der aktuellen Plattform eingerichtet; weitere Plattformen anschließend per Batch hochladen. Der reguläre Batch gruppiert Plattformen, um Wechsel zu reduzieren, und kann bei Domain Reloads fortsetzen. Eine Wiederaufnahme nach einem vollständigen Unity-Absturz ist nicht garantiert. Fehler und übersprungene Einträge prüfen und bei Bedarf **Retry failed** verwenden.
+
+### Was sich nach v3.3.0 ändert
+
+> Unveröffentlicht: nicht Teil von v3.3.0 und noch nicht in Unity getestet. Siehe Abschnitt *Unreleased* im Changelog.
+
+**Das SDK-Fenster kann geschlossen bleiben.** Batch und Express benutzen die Anmeldung, die das SDK gespeichert hat. Nur für das erste Anmelden braucht es das Fenster. Es lässt sich jederzeit öffnen und schließen, auch während eines Batches.
+
+**Die Rechteabfrage des SDK beantwortest du selbst.** Das SDK fragt einmal pro Avatar und Unity-Sitzung. Ein Batch sammelt alle Fragen vor dem ersten Upload und läuft danach allein weiter. Bei einem Nein wird das Outfit nicht hochgeladen. v3.3.0 hat diese Frage für dich bestätigt, diese Einstellung gibt es nicht mehr. Auch das automatische Übernehmen von SDK-Korrekturen ist entfallen: Es hat nie funktioniert.
+
+**„Uploaded" heißt: VRChat hat die neue Datei.** Das SDK kann Erfolg melden, obwohl nichts Neues angekommen ist, etwa nach einer Zeitüberschreitung. Deshalb fragt das Tool nach jedem Upload bei VRChat nach.
+
+| Ergebnis | Bedeutung | Was du tun kannst |
+| --- | --- | --- |
+| Uploaded | VRChat liefert die neue Version aus. | |
+| Failed | Die neue Version ist nicht angekommen. Der Grund steht dabei. | Beheben, dann **Retry failed** |
+| Blocked by checks | Die Prüfung des SDK hat den Upload verhindert. Ihr Text steht dabei. | Beheben, dann **Retry failed** |
+| Rights not confirmed | Die Rechteabfrage wurde verneint. | **Retry failed** fragt noch einmal |
+| Cancelled | Der Batch wurde vorher abgebrochen. | **Retry failed** |
+| Not confirmed | Niemand weiß, ob die neue Version angekommen ist. | Erst den Avatar bei VRChat ansehen |
+
+Ein nicht bestätigter Upload wird nie von selbst wiederholt und gehört nicht zu **Retry failed**. Dasselbe gilt, wenn Unity beim Senden seine Skripte neu lädt: Das Tool sieht dann bei VRChat nach, statt noch einmal zu senden.
+
+**Neue Ansicht zum Ausprobieren.** **New view** oben rechts öffnet eine erste Fassung der nächsten Oberfläche, auf Deutsch oder Englisch. Sie startet die Prüfungen des SDK schon vor dem Upload, zeigt das betroffene Objekt und bietet vorhandene Korrekturen einzeln an. Vorher steht dabei, was sich ändert und ob Undo es zurücknimmt. Der Hai im Kopf, Sharky, zeigt den Stand des gewählten Outfits oder des Batches. **Uploads sind dort nur simuliert.** Echte Uploads, Express und Advanced, Base Version, Blendshapes, FaceEmo, Vorschaubilder und Texturoptimierung bleiben in der klassischen Ansicht. Zurück geht es über **⋯ → Klassische Ansicht**.
 
 ## 04 / Outfit-Funktionen
 

@@ -7,11 +7,17 @@
 ### "VRC SDK builder not available" / "Not logged in"
 Open the **VRChat SDK Control Panel** (VRChat SDK → Show Control Panel) and **log in**. Keep it open while uploading and during Express setup.
 
+*Unreleased:* once you have signed in, the panel can stay closed.
+
 ### The SDK copyright/ownership dialog still pops up
 Auto-confirm is best-effort and needs the **SDK Control Panel open**. If it can't click the dialog, just click **OK** yourself — the upload continues. (For brand-new avatars VRChat reserves the ID mid-upload, so this dialog can't be pre-agreed like the batch one.)
 
+*Unreleased:* this is intended. The tool no longer answers the question for you. See [What changes after v3.3.0](Uploading.md#what-changes-after-v330).
+
 ### Express / "accept SDK fixes" didn't apply the fixes
-This step uses SDK UI internals and is best-effort. If it can't act (different SDK version), apply the suggested fixes manually in the SDK panel "Review Any Alerts" section, then upload. Nothing breaks if it's skipped.
+This option never worked: it looks for the SDK's corrections in the wrong place. Apply the suggested fixes manually in the SDK panel "Review Any Alerts" section, then upload.
+
+*Unreleased:* the option is gone. The [new view](User-Interface.md#new-view-preview) offers the SDK's corrections one by one instead.
 
 ### A new outfit didn't get its other-platform builds
 Express uploads on the **current platform** only. Run **Upload All** again — the outfit now has a Blueprint ID and will be included for its other ticked platforms.
@@ -32,7 +38,15 @@ Import-setting changes are **not undo-able** and are **per-asset** (shared textu
 Platform switches cause a domain reload; the queue resumes automatically once Unity finishes compiling and the SDK builder is ready. If it seems stuck, make sure you're **logged in** — it waits for login before resuming.
 
 ### One outfit was skipped during batch
-Validation errors (rig/humanoid/bones, etc.) on a single outfit are logged and skipped so the rest continue. The end-of-batch summary lists skipped outfits — fix those and upload them separately.
+Validation errors (rig/humanoid/bones, etc.) on a single outfit are logged and skipped so the rest continue. The end-of-batch summary lists skipped outfits — fix those and upload them separately. v3.3.0 often only says "Avatar validation failed". **Select** the outfit and open the SDK panel's Builder tab to see the reason.
+
+*Unreleased:* the summary and the log name the SDK's reasons.
+
+### An upload is "Not confirmed"
+*Unreleased.* The tool could not find out whether the new version arrived on VRChat. Look at the avatar on VRChat or in the SDK's Content Manager. If it is still the old version, use **Not confirmed…** below the batch button to upload it again.
+
+### Check results stay "up to date" although something changed
+*Unreleased.* The new view notices changes through Unity's Undo system, imported assets and the number of parts. A tool that changes the avatar without telling Unity can slip through. Press **Recheck**. The SDK checks again during every build anyway.
 
 ### Settings disappeared
 Outfit configuration is stored in `ProjectSettings/ShiroOutfit_data.json`, versions in `ProjectSettings/ShiroOutfit_versions.json`; both retain `.bak` copies. Global defaults are stored in EditorPrefs. Back up these files before recovery; do not overwrite a working backup. If an ID is wrong, stop uploading and verify the intended avatar in the SDK. For bug reports include the tool, Unity and SDK versions, reproduction steps and sanitized Console output or `ProjectSettings/ShiroOutfit_upload.log`. Never publish credentials, private assets or personal avatar IDs.
