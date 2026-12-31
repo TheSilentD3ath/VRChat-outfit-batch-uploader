@@ -405,5 +405,7 @@ namespace ShiroTools
         public string NoLogYet => L("There is no upload log yet. The first real upload creates it.", "Es gibt noch kein Upload-Protokoll. Der erste echte Upload legt es an.");
         public string StyleMissing => L("The new view cannot find its style file. Import the package again.",
                                         "Die neue Ansicht findet ihre Stildatei nicht. Importiere das Paket noch einmal.");
+        public string ViewFailed => L("The new view could not be shown. The Console has the reason.",
+                                      "Die neue Ansicht konnte nicht angezeigt werden. Der Grund steht in der Konsole.");
     }
 }

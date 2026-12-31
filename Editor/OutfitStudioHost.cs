@@ -36,6 +36,7 @@ namespace ShiroTools
         [SerializeField] private StudioUi _studioUi = new StudioUi();
         [NonSerialized] private StudioView _studio;
         [NonSerialized] private bool _studioStale;        // something changed since the view was last drawn
+        [NonSerialized] private bool _studioDark;         // the skin it was last drawn for
         [NonSerialized] private bool _hierarchyChanged;
         [NonSerialized] private Texts _texts = Texts.English;
         [NonSerialized] private bool _reduceMotion;
@@ -78,11 +79,21 @@ namespace ShiroTools
                 return;
             }
 
-            _studio = new StudioView(this, _studioUi, _texts);
-            _studio.styleSheets.Add(style);
-            rootVisualElement.Add(_studio);
-            WatchForEdits(true);
-            RefreshStudio();
+            try
+            {
+                _studio = new StudioView(this, _studioUi, _texts);
+                _studio.styleSheets.Add(style);
+                rootVisualElement.Add(_studio);
+                WatchForEdits(true);
+                RefreshStudio();
+            }
+            catch (Exception ex)
+            {
+                // Better the classic view than an empty window without a way back.
+                Debug.LogException(ex);
+                LeaveStudio();
+                SetStatus(_texts.ViewFailed, MessageType.Error);
+            }
         }
 
         /// <summary>Back to the classic view. Whatever only exists for the new one ends here.</summary>
@@ -133,7 +144,7 @@ namespace ShiroTools
             }
             RecheckAfterEdits();
             LoadPictures();
-            if (_studio.State.Dark != EditorGUIUtility.isProSkin) _studioStale = true;
+            if (_studioDark != EditorGUIUtility.isProSkin) _studioStale = true;
 
             if (_studioStale) RefreshStudio();
             else if (IsBatchRunning) _studio.RefreshProgress(SendProgress);
@@ -143,6 +154,7 @@ namespace ShiroTools
         {
             if (_studio == null) return;
             _studioStale = false;   // first: an error below must not repeat ten times a second
+            _studioDark = EditorGUIUtility.isProSkin;
             RunOwnChecks();
             _studio.Refresh(DescribeStudio());
         }
@@ -184,7 +196,7 @@ namespace ShiroTools
             return new StudioState
             {
                 Texts           = _texts,
-                Dark            = EditorGUIUtility.isProSkin,
+                Dark            = _studioDark,
                 ReduceMotion    = _reduceMotion,
                 Avatars         = _avatarsInScene.Where(a => a != null).Select(a => (a.GetInstanceID(), a.name)).ToList(),
                 AvatarId        = _avatarRoot != null ? _avatarRoot.GetInstanceID() : 0,
@@ -299,8 +311,9 @@ namespace ShiroTools
 
                 _picturesDue.Remove(go);
                 if (go == null) continue;
-                _pictures[go] = picture != null ? CopyOf(picture) : default;   // default = this outfit has none
+                _pictures[go] = default;   // no picture, also if the copy fails: then once is enough
                 _studioStale = true;
+                if (picture != null) _pictures[go] = CopyOf(picture);
             }
         }
 
