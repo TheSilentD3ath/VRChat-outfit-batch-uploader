@@ -24,6 +24,7 @@ using System;
 using System.IO;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -535,7 +536,9 @@ namespace ShiroTools
             string problem = null;
             try
             {
-                await builder.BuildAndUpload(_avatarRoot, newAvatar, SessionState.GetString(SESSION_EXPRESS_THUMB, ""));
+                // With a token of our own: without one, the SDK drops the upload when its panel or a scene is closed.
+                await builder.BuildAndUpload(_avatarRoot, newAvatar, SessionState.GetString(SESSION_EXPRESS_THUMB, ""),
+                    new CancellationTokenSource().Token);
             }
             catch (Exception ex) { problem = DescribeExpressProblem(ex); }
 
