@@ -217,10 +217,23 @@ namespace ShiroTools
                 default:                        return L("Unknown", "Unbekannt");
             }
         }
-        public string NextRank(Metric m) => L($"{Rank(m.BetterRank)}: {Figure(m.Kind, m.BetterLimit)} or less",
-                                              $"{Rank(m.BetterRank)}: höchstens {Figure(m.Kind, m.BetterLimit)}");
-        public string Figure(Metric m) => m.Kind == MetricKind.Other ? "" : Figure(m.Kind, m.Value);
-        public string Figure(MetricKind kind, double value) => Number(value) + (kind == MetricKind.TextureMemory ? " MB" : "");
+        public string NextRank(Metric m)
+        {
+            string rank = Rank(m.BetterRank), limit = Figure(m.Kind, m.BetterLimit);
+            return m.BetterLimit > 0 ? L($"{rank}: {limit} or less", $"{rank}: höchstens {limit}") : $"{rank}: {limit}";
+        }
+        public string Figure(Metric m) => m.Kind == MetricKind.Other && m.Value <= 0 ? "" : Figure(m.Kind, m.Value);
+        public string Figure(MetricKind kind, double value)
+        {
+            switch (kind)
+            {
+                case MetricKind.TextureMemory:     return Number(value) + " MB";
+                case MetricKind.Bounds:            return Number(value) + " m";
+                case MetricKind.ParticleTrails:
+                case MetricKind.ParticleCollision: return value > 0 ? L("On", "An") : L("Off", "Aus");
+                default:                           return Number(value);
+            }
+        }
         public string Name(Metric m) => m.Kind == MetricKind.Other ? m.SdkName : Name(m.Kind);
         public string Name(MetricKind kind)
         {
@@ -241,7 +254,19 @@ namespace ShiroTools
                 case MetricKind.Animators:          return L("Animators", "Animatoren");
                 case MetricKind.Lights:             return L("Lights", "Lichter");
                 case MetricKind.ParticleSystems:    return L("Particle systems", "Partikelsysteme");
-                default:                            return L("Audio sources", "Audioquellen");
+                case MetricKind.AudioSources:       return L("Audio sources", "Audioquellen");
+                case MetricKind.Particles:          return L("Particles (Max Particles)", "Partikel (Max Particles)");
+                case MetricKind.ParticleTriangles:  return L("Mesh particle triangles", "Dreiecke der Mesh-Partikel");
+                case MetricKind.ParticleTrails:     return L("Particle trails", "Partikel-Trails");
+                case MetricKind.ParticleCollision:  return L("Particle collision", "Partikel-Kollision");
+                case MetricKind.TrailRenderers:     return L("Trail Renderers", "Trail Renderer");
+                case MetricKind.LineRenderers:      return L("Line Renderers", "Line Renderer");
+                case MetricKind.Cloths:             return L("Cloth components", "Cloth-Komponenten");
+                case MetricKind.ClothVertices:      return L("Cloth vertices", "Cloth-Vertices");
+                case MetricKind.PhysicsColliders:   return L("Physics colliders", "Physik-Collider");
+                case MetricKind.Rigidbodies:        return "Rigidbodies";
+                case MetricKind.ConstraintDepth:    return L("Constraint depth", "Constraint-Tiefe");
+                default:                            return L("Size of the bounds", "Größe der Bounds");
             }
         }
         public string MemorySplit(string body, string outfit, string items) =>

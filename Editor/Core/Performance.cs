@@ -33,7 +33,20 @@ namespace ShiroTools
         Lights,
         ParticleSystems,
         AudioSources,
-        Other            // rated by the SDK, but without a figure here: cloth, bounds and whatever later SDKs add
+        // Most avatars have none of what follows.
+        Particles,
+        ParticleTriangles,
+        ParticleTrails,      // on or off
+        ParticleCollision,   // on or off
+        TrailRenderers,
+        LineRenderers,
+        Cloths,
+        ClothVertices,
+        PhysicsColliders,
+        Rigidbodies,
+        ConstraintDepth,
+        Bounds,              // m, the side that fits its limit worst
+        Other                // what later SDKs add; 0 when they keep the figure somewhere else
     }
 
     internal sealed class Metric

@@ -170,13 +170,14 @@ namespace ShiroTools
         private VisualElement Issue(StudioOutfit o, CheckResult issue)
         {
             bool blocks = issue.Severity == CheckSeverity.Blocking;
-            string key = issue.Key;
+            string key = issue.Key, note = T.SdkNote(issue);
             var block = Kit.Block(Kit.ToneOf(issue.Severity), Kit.GlyphOf(issue.Severity), T.SdkTitle(issue), "").Class("issue");
             block.userData = issue;
             block.With(
                 blocks ? Kit.Text(T.BlocksUpload, "issue__weight") : null,
                 issue.ObjectName.Length > 0 ? Kit.Text(issue.ObjectName, "issue__object") : null,
-                Kit.Text(issue.Text, "block__text"));
+                Kit.Text(issue.Text, "block__text"),
+                note.Length > 0 ? Kit.Text(note, "block__text") : null);
 
             if (_confirming == key && issue.Fix != null)
             {
@@ -283,7 +284,8 @@ namespace ShiroTools
                         Kit.Text(T.Name(m), "figure__name"),
                         Kit.Text(T.Figure(m), "figure__value"),
                         Rank(m.Rank).Class("figure__rank").Tip(m.BetterRank != PerformanceRank.Unknown ? T.NextRank(m) : "")));
-                if (others[false].Any()) box.Add(Kit.Text(T.NotUsed(string.Join(", ", others[false].Select(T.Name))), "small"));
+                var unused = others[false].Where(m => m.Kind < MetricKind.Particles).ToList();
+                if (unused.Count > 0) box.Add(Kit.Text(T.NotUsed(string.Join(", ", unused.Select(T.Name))), "small"));
                 box.Add(Kit.Text(T.MeasuredHow, "small"));
             }
 

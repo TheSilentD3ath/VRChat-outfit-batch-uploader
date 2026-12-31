@@ -28,6 +28,7 @@ namespace ShiroTools
         {
             public readonly string Phrase, TitleEn, TitleDe, FixEn, FixDe;
             public readonly FixReach Reach;
+            public string NoteEn = "", NoteDe = "";   // what the SDK's text leaves out
 
             public SdkMessage(string phrase, string titleEn, string titleDe,
                 string fixEn = "", string fixDe = "", FixReach reach = FixReach.Unknown)
@@ -114,7 +115,11 @@ namespace ShiroTools
             new SdkMessage("too many parameters defined", "Too many parameters", "Zu viele Parameter"),
             new SdkMessage("uses a parameter that is not defined", "Menu parameter missing", "Menü-Parameter fehlt"),
             new SdkMessage("uses an invalid parameter for a control", "Menu parameter invalid", "Menü-Parameter ungültig"),
-            new SdkMessage("global PhysBone colliders", "Too many global colliders", "Zu viele globale Collider"),
+            new SdkMessage("global PhysBone colliders", "Too many global colliders", "Zu viele globale Collider")
+            {
+                NoteEn = "The SDK counts the whole avatar here, including outfits and items that are switched off. So this blocks every outfit, and correcting it once is enough.",
+                NoteDe = "Das SDK zählt hier den ganzen Avatar, auch ausgeschaltete Outfits und Gegenstände. Es blockiert deshalb jedes Outfit, und einmal korrigieren genügt."
+            },
             new SdkMessage("Audio sources found on Avatar", "Audio sources", "Audioquellen"),
             new SdkMessage("Stations found on Avatar", "Stations", "Stationen"),
             new SdkMessage("Substance materials", "Substance materials", "Substance-Materialien"),
@@ -145,6 +150,9 @@ namespace ShiroTools
             if (known != null) return L(known.TitleEn, known.TitleDe);
             return result.Severity == CheckSeverity.Blocking ? L("Problem", "Problem") : L("Warning", "Warnung");
         }
+
+        /// <summary>What helps to understand the SDK's text. Empty for most of its checks.</summary>
+        public string SdkNote(CheckResult result) => Known(result.Text) is SdkMessage known ? L(known.NoteEn, known.NoteDe) : "";
 
         /// <summary>What the SDK's correction changes, as far as this tool knows.</summary>
         public string SdkFix(CheckResult result, out FixReach reach)

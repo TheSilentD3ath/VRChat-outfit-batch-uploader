@@ -47,8 +47,8 @@ namespace ShiroTools.Tests
 
         public void EveryTextExistsInBothLanguages()
         {
-            // The explanation of an upload that went well is empty on purpose, so is the figure of a metric that has none.
-            var mayBeEmpty = new HashSet<string> { "Explain", "Figure", "RunTitle", "Outcome" };
+            // The explanation of an upload that went well is empty on purpose, so is a note where the SDK's text is enough.
+            var mayBeEmpty = new HashSet<string> { "Explain", "SdkNote", "RunTitle", "Outcome" };
             foreach (var texts in new[] { Texts.English, Texts.German })
                 foreach (var member in typeof(Texts).GetMembers(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
                 {
@@ -133,6 +133,14 @@ namespace ShiroTools.Tests
             Expect.Equal("Warnung", Texts.German.SdkTitle(Sdk("A check of tomorrow")), "title of a warning");
         }
 
+        public void SaysWhyWhatIsSwitchedOffCanBlock()
+        {
+            var colliders = Sdk("This avatar contains a total of 6 global PhysBone colliders, but the maximum number allowed per avatar is 4.", CheckSeverity.Blocking);
+            Expect.True(Texts.English.SdkNote(colliders).Contains("switched off"), Texts.English.SdkNote(colliders));
+            Expect.True(Texts.German.SdkNote(colliders).Contains("ausgeschaltete"), Texts.German.SdkNote(colliders));
+            Expect.Equal("", Texts.English.SdkNote(Sdk("A check of tomorrow")), "nothing is made up for an unknown check");
+        }
+
         public void PhrasesDoNotHideEachOther()
         {
             var phrases = Texts.KnownSdkPhrases;
@@ -163,6 +171,20 @@ namespace ShiroTools.Tests
             Expect.Equal(1d, Triangles(500000).Fill, "never more than full");
             Expect.Equal(0d, new Metric().Fill, "nothing without limits");
             Expect.Equal(1d, new Metric { Value = 1 }.Fill, "anything is too much where none is allowed");
+        }
+
+        public void FiguresHaveTheirUnit()
+        {
+            var collision = new Metric { Kind = MetricKind.ParticleCollision, Value = 1, Limits = new double[] { 0, 0, 1, 1 } };
+            Expect.Equal("On", Texts.English.Figure(collision), "a switch is not a number");
+            Expect.Equal("Excellent: Off", Texts.English.NextRank(collision), "and there is no \"off or less\"");
+            var bounds = new Metric { Kind = MetricKind.Bounds, Value = 5.4, Limits = new double[] { 2.5, 4, 5, 5 } };
+            Expect.Equal("5,4 m", Texts.German.Figure(bounds), "metres");
+            Expect.Equal("Medium: höchstens 5 m", Texts.German.NextRank(bounds), "next step");
+            var later = new Metric { Kind = MetricKind.Other, SdkName = "Raycasts" };
+            Expect.Equal("", Texts.English.Figure(later), "a figure that could not be read is not called 0");
+            later.Value = 12;
+            Expect.Equal("Raycasts 12", Texts.English.Name(later) + " " + Texts.English.Figure(later), "one that could be");
         }
 
         public void SaysWhatTheOverallRankComesFrom()

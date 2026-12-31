@@ -19,7 +19,7 @@ namespace ShiroTools.Preview
     internal sealed class Sample
     {
         public string Name, Variant, Base, Id = "", Art, Tint = "#8FB8DE", FaceEmo = "";
-        public bool Queued, Active;
+        public bool Queued, Active, Effects;   // Effects: particles that collide, and a scarf that swings far out
         public List<UploadPlatform> Platforms = new List<UploadPlatform> { UploadPlatform.Windows };
         public HashSet<string> Items = new HashSet<string> { "Glasses", "Headphones" };
         public List<string> Problems = new List<string>();   // keys into SampleHost.Finding
@@ -119,6 +119,8 @@ namespace ShiroTools.Preview
                     Text = "This avatar has textures bigger than 4096. Please reduce them to save memory for users." };
                 case "parameters": return new CheckResult { Severity = CheckSeverity.Blocking, ObjectName = "Aoi_Parameters", Select = Select,
                     Text = "VRCExpressionParameters has too many parameters defined. Memory used: 272/256" };
+                case "colliders": return new CheckResult { Severity = CheckSeverity.Blocking, ObjectName = "Aoi", Select = Select,
+                    Text = "This avatar contains a total of 6 global PhysBone colliders, but the maximum number allowed per avatar is 4. Reduce the global collider count by switching Global Collision to False." };
                 case "layers": return new CheckResult { Severity = CheckSeverity.Blocking, ObjectName = "Aoi", Select = Select, Fix = () => Log.Add("fix"),
                     Text = "This avatar has multiple playable layers of the same type. Only one of each is allowed." };
                 case "unknown-sdk": return new CheckResult { Severity = CheckSeverity.Blocking, ObjectName = "", Fix = () => Log.Add("fix"),
@@ -156,7 +158,10 @@ namespace ShiroTools.Preview
                 M(MetricKind.Bones, 214, 75, 150, 256, 400), M(MetricKind.PhysBones, 9, 4, 8, 16, 32), M(MetricKind.PhysBoneTransforms, 88, 16, 64, 128, 256),
                 M(MetricKind.PhysBoneColliders, 6, 4, 8, 16, 32), M(MetricKind.PhysBoneChecks, 122, 32, 128, 256, 512), M(MetricKind.Contacts, 12, 8, 16, 24, 32),
                 M(MetricKind.Constraints, 14, 100, 250, 300, 350), M(MetricKind.Animators, 1, 1, 4, 16, 32), M(MetricKind.Lights, 0, 0, 0, 0, 1),
-                M(MetricKind.ParticleSystems, 0, 0, 4, 8, 16), M(MetricKind.AudioSources, 0, 1, 4, 8, 8)
+                M(MetricKind.ParticleSystems, o.Effects ? 3 : 0, 0, 4, 8, 16), M(MetricKind.AudioSources, 0, 1, 4, 8, 8),
+                M(MetricKind.Particles, o.Effects ? 1200 : 0, 0, 300, 1000, 2500), M(MetricKind.ParticleTriangles, o.Effects ? 12480 : 0, 0, 1000, 2000, 5000),
+                M(MetricKind.ParticleTrails, 0, 0, 0, 1, 1), M(MetricKind.ParticleCollision, o.Effects ? 1 : 0, 0, 0, 1, 1),
+                M(MetricKind.Rigidbodies, o.Effects ? 3 : 0, 0, 1, 8, 8), M(MetricKind.Bounds, o.Effects ? 5.4 : 2.1, 2.5, 4, 5, 5)
             };
             return new PerformanceReport { Rank = list.Max(m => m.Rank), Metrics = list };
         }
@@ -354,6 +359,10 @@ namespace ShiroTools.Preview
                     p.CheckedAlready("Coastal hoodie");
                     p.Ui.selected = "Coastal hoodie";
                     break;
+                case "colliders":
+                    Six(true);
+                    foreach (var o in p.Outfits) { o.Problems = new List<string> { "colliders" }; p.CheckedAlready(o.Name); }
+                    break;
                 case "unknown":
                     Six(true);
                     p.Checks.Clear();
@@ -368,6 +377,7 @@ namespace ShiroTools.Preview
                     break;
                 case "heavy":
                     Six(true);
+                    p.Outfits[0].Effects = true;
                     p.Outfits[0].Triangles = 82400;
                     p.Outfits[0].Memory = 168;
                     p.CheckedAlready("Coastal hoodie");

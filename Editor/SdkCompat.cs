@@ -449,15 +449,38 @@ namespace ShiroTools
             Add(MetricKind.Lights,             AvatarPerformanceCategory.LightCount,                  stats.lightCount,                   l => l.lightCount);
             Add(MetricKind.ParticleSystems,    AvatarPerformanceCategory.ParticleSystemCount,         stats.particleSystemCount,          l => l.particleSystemCount);
             Add(MetricKind.AudioSources,       AvatarPerformanceCategory.AudioSourceCount,            stats.audioSourceCount,             l => l.audioSourceCount);
+            Add(MetricKind.Particles,          AvatarPerformanceCategory.ParticleTotalCount,          stats.particleTotalCount,           l => l.particleTotalCount);
+            Add(MetricKind.ParticleTriangles,  AvatarPerformanceCategory.ParticleMaxMeshPolyCount,    stats.particleMaxMeshPolyCount,     l => l.particleMaxMeshPolyCount);
+            Add(MetricKind.ParticleTrails,     AvatarPerformanceCategory.ParticleTrailsEnabled,       OnOrOff(stats.particleTrailsEnabled),    l => OnOrOff(l.particleTrailsEnabled).Value);
+            Add(MetricKind.ParticleCollision,  AvatarPerformanceCategory.ParticleCollisionEnabled,    OnOrOff(stats.particleCollisionEnabled), l => OnOrOff(l.particleCollisionEnabled).Value);
+            Add(MetricKind.TrailRenderers,     AvatarPerformanceCategory.TrailRendererCount,          stats.trailRendererCount,           l => l.trailRendererCount);
+            Add(MetricKind.LineRenderers,      AvatarPerformanceCategory.LineRendererCount,           stats.lineRendererCount,            l => l.lineRendererCount);
+            Add(MetricKind.Cloths,             AvatarPerformanceCategory.ClothCount,                  stats.clothCount,                   l => l.clothCount);
+            Add(MetricKind.ClothVertices,      AvatarPerformanceCategory.ClothMaxVertices,            stats.clothMaxVertices,             l => l.clothMaxVertices);
+            Add(MetricKind.PhysicsColliders,   AvatarPerformanceCategory.PhysicsColliderCount,        stats.physicsColliderCount,         l => l.physicsColliderCount);
+            Add(MetricKind.Rigidbodies,        AvatarPerformanceCategory.PhysicsRigidbodyCount,       stats.physicsRigidbodyCount,        l => l.physicsRigidbodyCount);
+            Add(MetricKind.ConstraintDepth,    AvatarPerformanceCategory.ConstraintDepth,             stats.constraintDepth,              l => l.constraintDepth);
 
-            // The overall rank is the worst of all categories. Whatever else costs a rank is named as well.
+            // Every side of the bounds has its own limit, and the one that fits worst decides.
+            if (stats.aabb is Bounds bounds)
+            {
+                int side = Enumerable.Range(0, 3).OrderByDescending(i => levels.Count(l => bounds.size[i] > l.aabb.size[i])).ThenByDescending(i => bounds.size[i]).First();
+                Add(MetricKind.Bounds, AvatarPerformanceCategory.AABB, bounds.size[side], l => l.aabb.size[side]);
+            }
+
+            // The overall rank is the worst of all categories, so what a later SDK adds is named as well when
+            // it costs a rank. The SDK's fields are called like its categories.
             foreach (AvatarPerformanceCategory category in Enum.GetValues(typeof(AvatarPerformanceCategory)))
                 if (!withFigure.Contains(category) && RankOf(category) > PerformanceRank.Excellent)
                     report.Metrics.Add(new Metric
                     {
-                        Kind = MetricKind.Other, Rank = RankOf(category), SdkName = AvatarPerformanceStats.GetPerformanceCategoryDisplayName(category)
+                        Kind = MetricKind.Other, Rank = RankOf(category), SdkName = AvatarPerformanceStats.GetPerformanceCategoryDisplayName(category),
+                        Value = typeof(AvatarPerformanceStats).GetField(category.ToString(), BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase)
+                            ?.GetValue(stats) is int figure ? figure : 0
                     });
             return report;
+
+            double? OnOrOff(bool? on) => on == null ? (double?)null : on.Value ? 1 : 0;
         }
 
         // ============================================================
