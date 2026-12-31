@@ -131,11 +131,14 @@ Fenster. Alles ab Punkt 3 ist offen. Neu dazu:
   Statuszeile von Unity bleibt ohne Fehler.
 - **Performance** eines Outfits mit Partikeln: Hinter jeder Bewertung steht eine
   Zahl.
-- **Störung nachstellen.** „Go on after errors" einschalten, die Internetverbindung
-  trennen, **Upload** bei einem unwichtigen Outfit drücken. Erwartet: „VRChat does
-  not answer. It is asked again every minute (1 of 60)…". Verbindung wieder
-  herstellen. Erwartet: Spätestens nach einer Minute geht es weiter. Nicht trennen,
-  während „uploading…" dasteht, sonst kann das Ergebnis unklar bleiben.
+- **Störung nachstellen**, nach einem normalen Upload in derselben Unity-Sitzung,
+  damit die Anmeldung schon steht. „Go on after errors" einschalten, die
+  Internetverbindung trennen, **Upload** bei einem unwichtigen Outfit drücken.
+  Erwartet: „VRChat does not answer. It is asked again every minute (1 of 60)…".
+  Verbindung wieder herstellen. Erwartet: Spätestens nach einer Minute geht es
+  weiter. Nicht trennen, während „uploading…" dasteht, sonst kann das Ergebnis
+  unklar bleiben. Ohne Anmeldung beginnt der Upload gar nicht erst, dann heißt es
+  „Check your internet connection and try again."
 
 ## Offen
 
