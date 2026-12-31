@@ -78,6 +78,7 @@ Nutzersicht dazu: `CHANGELOG.md`, Abschnitt `[Unreleased]`.
 | Testpaket `a9d3ce4` (Onboarding, Varianten, alle Review-Fixes inkl. Select-Fix) | laut Nutzer ja: „läuft" auf SDK 3.10.6 / Unity 2022.3.22f1 (13.11., Editor.log nicht geprüft) | laut Nutzer geprüft und in Ordnung (13.11.): Onboarding-Karte samt Höhe, Variante anlegen (Outfit bleibt offen), Select auf Variante ohne ID leert die ID am Avatar, Batch mit nur einer Eigentumsabfrage. Ob mit `a9d3ce4` oder schon mit `6804917`, hat er nicht gesagt |
 | Avatar-Liste und Zeitmessung (`6804917`) | offen, Rückmeldung steht aus | offen |
 | Testpaket `4e7a6e2` (v4-Basis und Prototyp; 242852 Bytes, SHA-256 `FCF92ABBC2EF730084250172B44DC619F024C6AD9959B06005A63D84CC510A32`) | ja, laut Bildschirmaufnahme vom 31.12. (SDK 3.10.6, Unity 2022.3.22f1) | **nur die neue Ansicht**, mit simuliertem Upload, dunkler Skin, Englisch, breites Fenster. Echter Upload, Rechteabfrage, Kaltstart, Batch: offen |
+| Testpaket `814545e` (Korrekturen nach der Aufnahme, „Go on after errors"; 248489 Bytes, SHA-256 `B2510E51216933DD57FED2AAC6212E56C40B79E8091535A8BF572D12E1AE3175`) | **nein** — kompiliert außerhalb von Unity gegen alle zwölf stabilen SDK-Versionen von 3.8.0 bis 3.10.7 | **nein** — 91 Tests der Regeln und 36 simulierte Abläufe der neuen Ansicht bestanden |
 
 Wichtig: Der 34-Outfit-Batch vom 26.09. (33/34 OK) lief auf dem **alten**
 geladenen Code, weil der Compile des Testpakets fehlgeschlagen war. Er belegt
