@@ -46,6 +46,8 @@ Mit **Include in batch** die gewünschten Outfits auswählen, **Dry Run** prüfe
 
 Ein nicht bestätigter Upload wird nie von selbst wiederholt und gehört nicht zu **Retry failed**. Dasselbe gilt, wenn Unity beim Senden seine Skripte neu lädt: Das Tool sieht dann bei VRChat nach, statt noch einmal zu senden.
 
+**Ein Batch kann ohne dich weiterlaufen.** Nach einem Fehler des SDK oder des Netzes fragt er normalerweise, ob es weitergehen soll, und wartet. Mit **Go on after errors** unter *Batch Upload* kommt das nächste Outfit ohne Rückfrage an die Reihe. Antwortet VRChat vor dem Bauen nicht, wartet der Upload und fragt jede Minute neu, höchstens 60-mal. Eine kurze Störung kostet so ein paar Minuten und nicht den Rest der Liste. Was schon gesendet wurde, wird nie wiederholt. Die Rechteabfragen kommen am Anfang und brauchen dich weiterhin, und nach einem Nein fragt der Batch wie bisher nach. Der Haken lässt sich auch während eines Batches setzen. Den Ruhezustand von Windows verhindert er nicht.
+
 **Neue Ansicht zum Ausprobieren.** **New view** oben rechts öffnet eine erste Fassung der nächsten Oberfläche, auf Deutsch oder Englisch. Sie startet die Prüfungen des SDK schon vor dem Upload, zeigt das betroffene Objekt und bietet vorhandene Korrekturen einzeln an. Vorher steht dabei, was sich ändert und ob Undo es zurücknimmt. Der Hai im Kopf, Sharky, zeigt den Stand des gewählten Outfits oder des Batches. **Uploads sind dort nur simuliert.** Echte Uploads, Express und Advanced, Base Version, Blendshapes, FaceEmo, Vorschaubilder und Texturoptimierung bleiben in der klassischen Ansicht. Zurück geht es über **⋯ → Klassische Ansicht**.
 
 ## 04 / Outfit-Funktionen

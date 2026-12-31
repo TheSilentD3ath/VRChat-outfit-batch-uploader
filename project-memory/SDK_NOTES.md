@@ -70,7 +70,8 @@ Namespace `VRC.SDKBase`, nicht in `VRC.Core` oder `…Editor.Api`.
 `SdkCompat.cs` per Reflection sucht, gibt es in allen zwölf Versionen von 3.8.0
 bis 3.10.7. Einzige Ausnahme ist `CheckCopyrightAgreement` in 3.8.0, dort fragt das
 SDK erst beim Hochladen. Wirklich ausgeführt ist das Tool nur auf der Version
-des Nutzers: **3.10.6** mit Unity 2022.3.22f1 (Testpaket `a9d3ce4`, 13.11.).
+des Nutzers: **3.10.6** mit Unity 2022.3.22f1 (Testpakete `a9d3ce4`, 13.11., und
+`4e7a6e2`, 31.12.).
 
 ## Builder und SDK-Fenster
 
@@ -100,6 +101,26 @@ Das SDK lädt die gespeicherte Anmeldung erst, wenn sein Fenster gezeigt wird.
 `API.SetOnlineMode`, `ConfigManager.RemoteConfig.Init`, `ApiCredentials.Load`,
 `APIUser.InitialFetchCurrentUser`. Die Anmeldedaten bleiben im SDK. Nur für das
 allererste Anmelden braucht es das Fenster.
+
+`InitialFetchCurrentUser` nennt im Fehlerfall einen `Code`: **0** heißt, dass es
+keine Antwort gab, **401**, dass VRChat die Anmeldung nicht annimmt. `RemoteConfig.
+Init` lädt nur, solange noch nichts geladen ist, und lässt sich deshalb
+gefahrlos wiederholen.
+
+## Wenn VRChat nicht antwortet
+
+Gelesen in den Quelltexten und DLLs, noch nie bei einer echten Störung gesehen:
+
+| Fehler des SDK | Bedeutung | Fürs Tool |
+| --- | --- | --- |
+| `TaskCanceledException` | Zeitgrenze überschritten | Störung |
+| `HttpRequestException` | keine Verbindung; der Grund steht in der `InnerException` | Störung |
+| `RequestFailedException` | Antwort ohne JSON, Feld `StatusCode`. `Message` enthält die Adresse samt Avatar-ID und wird nicht angezeigt | Störung bei 408, 429 und ab 500 |
+| `ApiErrorException` | Antwort mit JSON, Felder `StatusCode` und `ErrorMessage` | ebenso, sonst endgültig |
+| `ApiModeratedException` | 422, VRChat lehnt den Inhalt ab | endgültig |
+
+Eine Störung gibt es für das Tool nur, solange noch nichts gesendet ist. Danach
+zählt allein, welche Datei VRChat ausliefert.
 
 ## Rechteabfrage
 
@@ -143,13 +164,24 @@ den Typ.
   stehen nur in privaten Dictionaries des Fensters (`GUIErrors`, `GUIWarnings`,
   `GUIInfos`, `GUILinks`, `GUIStats`). Daher kamen die Fehler ohne Erklärung im
   34er-Batch vom 26.09.
-- Geprüft wird nur, was in der Szene aktiv ist. Werkzeuge, die beim Bauen
-  eingreifen (VRCFury, Modular Avatar), sind dann noch nicht gelaufen.
+- Meshes, Materialien, Texturen, Audio, Stationen und verbotene Komponenten prüft
+  das SDK ohne alles, was mit `EditorOnly` markiert ist, also nur für das
+  aktive Outfit. **Zwölf Prüfungen sehen dagegen den ganzen Avatar**, auch
+  Ausgeschaltetes und `EditorOnly` (gelesen in 3.10.6): mehrere Pipeline Manager,
+  DynamicBones, Unity-Constraints (zwei Texte), Head Chop, globale Collider, zwei
+  zur Reihenfolge von PhysBones und vier zu Partikeln und Trails. Eine solche
+  Meldung steht bei jedem Outfit und ist mit einer Korrektur überall weg. Die
+  Ansicht sagt das dazu.
+- Werkzeuge, die beim Bauen eingreifen (VRCFury, Modular Avatar), sind bei der
+  Prüfung noch nicht gelaufen.
 - 20 Prüfungen bieten eine Korrektur an. Einige entfernen oder wandeln
   Komponenten um, ändern Import-Einstellungen gemeinsam benutzter Dateien oder
   haben kein Undo. Welche was tut, steht in `Editor/Core/SdkMessages.cs`. Eine
   unbekannte Prüfung behält den Text des SDK und den Hinweis, dass der Umfang
   ihrer Korrektur unbekannt ist.
+- **Globale Collider** (seit 3.10.4): höchstens vier pro Avatar, sonst kein Upload.
+  Gezählt werden alle `VRCPhysBoneColliderBase` mit eingeschalteter Global
+  Collision. Eine eigene Korrektur bietet das SDK dafür nicht an.
 - Die 44 bekannten Meldungen gibt es wörtlich in 3.10.6 und 3.10.7. In 3.8.0
   fehlen acht, das schadet nicht.
 
@@ -160,6 +192,12 @@ zusätzliche Kategorien. Alles unterhalb eines Objekts mit dem Tag `EditorOnly`
 zählt nicht mit. Der Gesamtrang ist der schlechteste Einzelrang. Gruppen von
 Constraints frischt erst die Prüfung des SDK auf, deshalb wird direkt danach
 gemessen.
+
+Die Felder von `AvatarPerformanceStats` und `AvatarPerformanceStatsLevel` heißen
+wie die Kategorien. Werte, die erst spätere SDKs kennen (in 3.10.6 etwa Raycasts
+und Face Tracking), liest das Tool deshalb über den Namen. Bei den Bounds hat jede
+Seite ihre eigene Grenze, die schlechteste entscheidet. Partikel-Trails und
+-Kollision sind Schalter: ab Medium erlaubt, auf dem Handy erst bei Poor.
 
 ## Neue Avatare (3.10.6)
 

@@ -79,6 +79,8 @@ benutzen, zeigen die Prüfungen: Sie übersetzen diese Ordner ohne Unity.
 - `UploadRun.cs`, `UploadPlanner.cs`, `UploadRunner.cs`: ein Lauf als Daten,
   seine Reihenfolge, seine Schritte. Alles, was Unity oder das SDK berührt,
   steckt hinter `IUploadBackend`. `SimulatedUpload.cs` ist das zweite Backend.
+  `Unattended` sagt dem Lauf, dass niemand davor sitzt: Er fragt nach einem Fehler
+  nicht und wartet eine Störung vor dem Bauen ab.
 - `UploadVerdict.cs`: wie ein Upload ausging. „Hochgeladen" nur, wenn VRChat
   eine neue Datei ausliefert.
 - `Checks.cs`: Prüfergebnisse je Outfit und Plattform und ob sie noch gelten.

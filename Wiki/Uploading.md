@@ -73,6 +73,15 @@ Switching the Unity build target forces a **domain reload** (scripts recompile, 
 
 An upload that is not confirmed is never repeated automatically and is not part of **Retry failed**. The same applies when Unity reloads its scripts while a file is being sent: the tool then looks on VRChat instead of sending it again.
 
+**A batch can go on without you.** After an error from the SDK or the network it normally asks whether to go on, and waits. Tick **Go on after errors** below *Batch Upload* if you leave it alone:
+
+- The next outfit gets its turn without a question. What failed is in the summary and in **Retry failed**.
+- If VRChat does not answer before a build, the upload waits and asks again every minute, up to 60 times. A short outage then costs a few minutes instead of the rest of the queue.
+- An upload that was already being sent is never repeated.
+- The questions about your rights come at the start and still need you. After a no, the batch still asks whether to go on.
+
+You can tick it while a batch runs. It does not keep Windows from going to sleep, and a sleeping computer uploads nothing.
+
 **A batch stays with its avatar.** The avatar cannot be changed in the window while a batch runs. At the end the scene goes back to the outfit that was active before.
 
 ## Upload log and timing
@@ -81,7 +90,7 @@ An upload that is not confirmed is never repeated automatically and is not part 
 
 Every upload is recorded in `ProjectSettings/ShiroOutfit_upload.log`. The **Log** button next to **Dry run** opens it.
 
-Every line has the time and `OK`, `FAIL`, `SKIP` (blocked, declined or cancelled) or `CHECK` (not confirmed, please look on VRChat). Each confirmed batch upload also writes a `TIME` line showing where its time went:
+Every line has the time and `OK`, `FAIL`, `SKIP` (blocked, declined or cancelled), `CHECK` (not confirmed, please look on VRChat) or `WAIT` (VRChat did not answer, the upload waits). Each confirmed batch upload also writes a `TIME` line showing where its time went:
 
 | Phase | What it covers |
 | --- | --- |

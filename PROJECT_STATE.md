@@ -61,6 +61,10 @@ Seit v3.3.0, jeweils mit Handoff:
   - Neue Oberfläche in UI Toolkit mit Sharky, erreichbar über **New view**.
     Prüfungen des SDK sind echt, Uploads darin nur simuliert. Bewertung gegen den
     Brief: `project-memory/design/EVALUATION.md`.
+- **Erster Test in Unity und „Go on after errors"** (31.12., `bd15bf3` bis
+  `545c95c`): Absturz beim Freistellen der Vorschaubilder und drei Fehler im Aufbau
+  behoben, Zahlen für alle Leistungswerte, neue Einstellung für Batches ohne
+  Aufsicht → `2026-12-31-erster-unity-test-v4.md`
 
 Nutzersicht dazu: `CHANGELOG.md`, Abschnitt `[Unreleased]`.
 
@@ -73,7 +77,7 @@ Nutzersicht dazu: `CHANGELOG.md`, Abschnitt `[Unreleased]`.
 | `f7c5989` | laut Nutzer ja („Fehler scheint weg"), Editor.log nicht geprüft | nein |
 | Testpaket `a9d3ce4` (Onboarding, Varianten, alle Review-Fixes inkl. Select-Fix) | laut Nutzer ja: „läuft" auf SDK 3.10.6 / Unity 2022.3.22f1 (13.11., Editor.log nicht geprüft) | laut Nutzer geprüft und in Ordnung (13.11.): Onboarding-Karte samt Höhe, Variante anlegen (Outfit bleibt offen), Select auf Variante ohne ID leert die ID am Avatar, Batch mit nur einer Eigentumsabfrage. Ob mit `a9d3ce4` oder schon mit `6804917`, hat er nicht gesagt |
 | Avatar-Liste und Zeitmessung (`6804917`) | offen, Rückmeldung steht aus | offen |
-| Testpaket `4e7a6e2` (v4-Basis und Prototyp; 242852 Bytes, SHA-256 `FCF92ABBC2EF730084250172B44DC619F024C6AD9959B06005A63D84CC510A32`) | **nein** — kompiliert außerhalb von Unity gegen alle zwölf stabilen SDK-Versionen von 3.8.0 bis 3.10.7 | **nein** — 73 Tests der Regeln und 31 simulierte Abläufe der neuen Ansicht bestanden |
+| Testpaket `4e7a6e2` (v4-Basis und Prototyp; 242852 Bytes, SHA-256 `FCF92ABBC2EF730084250172B44DC619F024C6AD9959B06005A63D84CC510A32`) | ja, laut Bildschirmaufnahme vom 31.12. (SDK 3.10.6, Unity 2022.3.22f1) | **nur die neue Ansicht**, mit simuliertem Upload, dunkler Skin, Englisch, breites Fenster. Echter Upload, Rechteabfrage, Kaltstart, Batch: offen |
 
 Wichtig: Der 34-Outfit-Batch vom 26.09. (33/34 OK) lief auf dem **alten**
 geladenen Code, weil der Compile des Testpakets fehlgeschlagen war. Er belegt
@@ -85,17 +89,20 @@ Reihenfolge, vom Ungefährlichen zum Wichtigen. Ausführlich mit erwarteten
 Ergebnissen im Handoff `2026-12-31-v4-basis-und-prototyp.md`.
 
 1. Projekt sichern, Testpaket importieren, Console auf Compilerfehler prüfen.
-2. **New view** ansehen: Aussehen, Vorschaubilder, Fenstergrößen, eine Prüfung,
-   ein simulierter Upload. Dabei wird nichts gesendet.
+2. **New view** ansehen: heller Skin, Deutsch, schmales Fenster, und ob die vorher
+   fehlenden Vorschaubilder da sind. Der Rest ist auf der Aufnahme vom 31.12. zu
+   sehen. Dabei wird nichts gesendet.
 3. Ein einzelnes, unwichtiges Outfit hochladen, **bei geschlossenem SDK-Fenster**
    nach einem Unity-Neustart. Kommt die Rechteabfrage? Steht danach „confirmed by
    VRChat" da, und ist die neue Version in VRChat zu sehen?
 4. Rechteabfrage verneinen, einen Batch abbrechen, ein Outfit mit bekanntem Fehler
-   mitlaufen lassen.
+   mitlaufen lassen. Mit **Go on after errors** eine Störung nachstellen, wie es
+   im Handoff `2026-12-31-erster-unity-test-v4.md` steht.
 5. Express mit einem neuen Outfit.
-6. Batch mit wenigen Outfits, dann mit allen 34. Vorher kommen bis zu 34
-   Rückfragen, danach läuft er allein. Die `TIME`-Zeilen im Upload-Log entscheiden,
-   wo sich bei der Upload-Zeit etwas lohnt.
+6. Batch mit wenigen Outfits, dann mit allen. Vorher kommt für jeden Avatar eine
+   Rückfrage, danach läuft er allein, mit **Go on after errors** auch nach einem
+   Fehler. Die `TIME`-Zeilen im Upload-Log entscheiden, wo sich bei der Upload-Zeit
+   etwas lohnt.
 7. **☁ IDs** und **▾** drücken: Es muss die Liste der eigenen Avatare kommen.
 8. Avatare in VRChat prüfen (vom Nutzer angekündigt).
 9. Erst dann, auf ausdrücklichen Auftrag: Versionsnummer, `[Unreleased]` im
@@ -108,17 +115,21 @@ Ergebnissen im Handoff `2026-12-31-v4-basis-und-prototyp.md`.
   auch eine, die das Tool keinem Outfit zuordnen kann (etwa von einem Upload
   vor der Tool-Nutzung). Die wird in die Console geschrieben und ist per
   Strg+Z wieder holbar, steht danach aber nicht mehr im Inspector.
-- **Nichts von der v4-Arbeit lief bisher in Unity.** Am wichtigsten sind die
-  Annahmen über das SDK, die aus seinem Quelltext stammen: Builder ohne sichtbares
-  Fenster, Anmeldung ohne Fenster, Prüfungen aus der neuen Ansicht, die
-  ausgelieferte Datei als Beweis für einen Upload.
+- **Der neue Upload-Weg lief noch nie in Unity.** Am wichtigsten sind die Annahmen
+  über das SDK, die aus seinem Quelltext stammen: Builder ohne sichtbares Fenster,
+  Anmeldung ohne Fenster, die ausgelieferte Datei als Beweis für einen Upload, und
+  woran sich eine Störung bei VRChat erkennen lässt. Belegt ist seit dem 31.12.,
+  dass die Prüfungen aus der neuen Ansicht laufen.
 - **Eine Rechteabfrage pro Avatar und Unity-Sitzung.** Bei 34 Outfits sind das 34
   Klicks am Anfang des ersten Batches. Der Brief verlangt das so, und das SDK
   bietet keinen Weg, mehrere auf einmal zu beantworten.
-- **Bei einem Fehler des SDK oder des Netzes fragt der Batch, ob er weitermachen
-  soll, und wartet auf die Antwort.** Über Nacht bliebe er dort stehen. Prüffehler
-  einzelner Outfits halten ihn nicht auf. Mögliche Abhilfe: eine Einstellung „ohne
-  Rückfrage weitermachen".
+- **„Go on after errors" ist ab Werk aus.** Ohne die Einstellung fragt der Batch nach
+  einem Fehler des SDK oder des Netzes und wartet auf die Antwort. Den Ruhezustand
+  von Windows verhindert auch die Einstellung nicht. In der neuen Ansicht fehlt
+  sie noch.
+- **Outfits ohne eigenen Prefab haben kein Vorschaubild**, und ein Prefab ohne seine
+  Shader erscheint in Magenta. Unity zeichnet nur Prefabs. Ein selbst gerechnetes
+  Bild aus der Szene würde beides lösen, ist aber nur eine Idee.
 - **Die neue Ansicht ersetzt die klassische noch nicht.** Was fehlt, steht in
   `project-memory/design/EVALUATION.md`. Echte Uploads aus ihr sind der nächste
   Schritt, aber erst, wenn Punkt 2 und 3 oben in Ordnung sind.
@@ -180,5 +191,6 @@ hat sich nicht geändert.
 - `2026-11-13-review-fixes.md`
 - `2026-11-13-avatarliste-und-zeitmessung.md`
 - `2026-12-31-v4-basis-und-prototyp.md`
+- `2026-12-31-erster-unity-test-v4.md`
 - Nachschlagewerke, keine Handoffs: `project-memory/ARCHITECTURE_MAP.md`,
   `project-memory/SDK_NOTES.md`, `project-memory/design/EVALUATION.md`

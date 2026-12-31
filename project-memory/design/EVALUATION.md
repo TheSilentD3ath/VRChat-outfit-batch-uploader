@@ -1,17 +1,20 @@
 # The v4 prototype against the design brief
 
-State of 30 December 2026, commit `70c319d`. The brief is in `AGENTS.md`
-("v4 design brief"), the concepts are `outfits.png` and `performance.png`.
+State of 31 December 2026, after the first test in Unity. The brief is in
+`AGENTS.md` ("v4 design brief"), the concepts are `outfits.png` and
+`performance.png`.
 
 ## In short
 
-- **The first milestone works outside Unity.** Select a variant, check it, find
-  the problem, correct it, check again, review the batch: with the mouse and
-  with the keyboard alone. The upload at the end is played through, nothing is
-  built or sent.
-- **Nothing has been seen in Unity yet.** The code compiles against Unity
-  2022.3.22f1 and twelve SDK versions. Whether it looks and behaves the same in
-  the editor is open.
+- **The first milestone works in Unity.** Select an outfit, check it, find the
+  problem, correct it, check again, review the batch. The maintainer recorded it
+  in a real project with 46 outfits. The upload at the end is played through,
+  nothing is built or sent.
+- **Unity has shown one side of it so far:** dark skin, English, a wide window, the
+  mouse. The light skin, German, narrow windows and the keyboard have only been
+  tested outside of Unity.
+- **The first contact found a crash and three layout faults.** They are corrected,
+  and the corrections have not been in Unity yet.
 - **It does not replace the classic view yet.** Both work on the same outfits,
   the same queue and the same files, so switching between them loses nothing.
   What is missing is listed [below](#what-only-the-classic-view-can-do).
@@ -27,19 +30,21 @@ figures in them are sample data.
 
 | | What | How |
 | --- | --- | --- |
-| **Demonstrated in Unity** | Nothing | |
+| **Demonstrated in Unity** | The package compiles, the style sheet is found on Windows, preview pictures appear without their background | Screen recording of 31 December, package `4e7a6e2`, SDK 3.10.6 |
+| | The SDK's checks run from the view, 3 to 4 seconds per outfit. Sharky leads to the problem, "Select object" selects it | The same |
+| | An edit in the Inspector makes the results old, a new check clears them, a blocked batch does not start | The same |
 | **Demonstrated outside Unity** | The plugin compiles without errors or warnings against all twelve stable SDK versions from 3.8.0 to 3.10.7 | `tools/compile-check.py`, real Unity and SDK assemblies |
-| | The rules for upload, verdict, status, checks and texts: 73 tests | `tools/run-tests.py`, the real code |
-| | Every line of the style sheet is accepted: 369 rules, 970 properties | `tools/view-check.py style`, Unity's own parser and validator |
-| **Simulated** | 31 workflows with 207 expectations | `tools/view-check.py flows` |
-| | Contrast in 7,986 places, both skins | `tools/view-check.py contrast` |
-| **Not verified** | Everything on the other side of the view: the window that hosts it, what it reads from the scene, the SDK's checks and corrections, preview pictures, the embedded Defaults page | Read and compiled only |
+| | The rules for upload, verdict, status, checks and texts: 91 tests | `tools/run-tests.py`, the real code |
+| | Every line of the style sheet is accepted: 371 rules, 976 properties | `tools/view-check.py style`, Unity's own parser and validator |
+| **Simulated** | 36 workflows with 235 expectations | `tools/view-check.py flows` |
+| | Contrast in 8,082 places, both skins | `tools/view-check.py contrast` |
+| **Not verified** | The SDK's own corrections ("Fix…"), the embedded Defaults page, a script reload with the view open, scaling above 100 % | Read and compiled only |
 
 "Simulated" means: the view's own C# code runs, but the UI Toolkit classes below
 it are a small stand-in written after Unity's source, and Chromium does the
 layout and the drawing. That is good for finding wrong logic, lost focus, cut
-off text and weak colours. It says little about Unity's text rendering, its
-drawing of the signs and of Sharky, docking, and timing.
+off text and weak colours. It says little about docking and timing. Text, signs
+and Sharky look the same in the recording as in the test setup.
 
 ## The acceptance list
 
@@ -47,12 +52,12 @@ drawing of the signs and of Sharky, docking, and timing.
 | --- | --- | --- |
 | Variant → validation → problem → fix → recheck | Works | Workflow, once with mouse, once with keyboard |
 | Both skins | Works | Lowest contrast: text 5.33 dark, 4.64 light (4.5 needed); signs and borders 3.93 dark, 3.49 light (3 needed) |
-| English and German | Works | No text cut off in 17 scenes at 9 window sizes. Long names end in "…" and have a tooltip |
+| English and German | Works | No text cut off, touching another one or outside its page, in 17 scenes at 9 window sizes. Long names end in "…" and have a tooltip |
 | Keyboard only | Works | Every stop of the Tab key is in sight at 6 window sizes, also the question before a fix |
 | Reduced motion | Works | Static mode. It follows Windows' setting at first and can be switched in the menu |
 | Long names, empty project, no pictures, many variants | Works | Scenes of their own: 40 outfits, 16 variants of one outfit, 4 kinds of unfinished setup |
 | Narrow and wide docking | Works | 440 × 340 to 1600 × 700. Selection, scroll position, filter, focus and unfinished input survive |
-| High DPI | Partly | All signs are drawn as shapes. The preview pictures have only 128 pixels and will look soft |
+| High DPI | Partly | All signs are drawn as shapes. The preview pictures have only 128 pixels and look soft |
 | Domain reload | Simulated | A new view with the saved state shows the same page, selection, search, input and scroll position |
 | Cancel and partial failure | Works | Cancelled, blocked, unclear and declined uploads each have their own words. What succeeded stays in the list |
 | No Blueprint ID or old result of another variant | Works | Checked for ID, input, results and corrections. The window's side is only read, not tested |
@@ -69,6 +74,15 @@ drawing of the signs and of Sharky, docking, and timing.
   The upper part scrolls along there now.
 - 73 of 374 distances were beside the grid of 4, 8, 12, 16, 24 and 32. The 30
   that remain make up for a border, the scroll bar or the shape of a sign.
+
+The recording from Unity added:
+
+- Cutting out a preview could divide by zero. That outfit then had no picture.
+- The number of variants touched the status on narrow cards.
+- "Review batch" had a horizontal scroll bar for a margin nobody sees.
+- Some performance ratings had no figure. All of them have one now.
+- Twelve of the SDK's checks also look at outfits that are switched off, so the same
+  problem appears everywhere. The view now says so.
 
 ## On purpose different from the concepts
 
@@ -134,15 +148,15 @@ failed" and gave no reason.
 
 ## To look at first in Unity
 
-1. Open the new view. Does it look like the pictures above, also with the
-   light skin and at 125 % or 150 % scaling?
-2. Preview pictures: are they cut out cleanly, or is there a grey edge?
+Points 4 and 5 of the first list are settled by the recording. What is left:
+
+1. The light skin, German, and 125 % or 150 % scaling.
+2. Preview pictures: five outfits without one should have it now. Outfits without a
+   prefab of their own keep the hanger.
 3. Drag the window from wide to narrow and low. Does the outfit stay in view?
-4. Check one outfit with a known problem. Is it the same text as in the SDK
-   panel? Does "Select object" select it?
-5. Change something in the scene. Do the results become "Check again"?
-6. Let Unity recompile while something is typed in and the list is scrolled.
-7. Leave the window open for a minute: no errors, no load.
+4. "Fix…" on a warning whose correction can be undone.
+5. Let Unity recompile while something is typed in and the list is scrolled.
+6. Leave the window open for a minute: no errors, no load.
 
 After that: real uploads from the new view, then the settings that are missing,
 and only then a decision whether it becomes the default.

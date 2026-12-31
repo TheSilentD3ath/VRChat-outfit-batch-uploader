@@ -41,13 +41,15 @@ Shared settings have their own scrollable workspace:
 
 The batch summary, dry run, sound option, progress, cancellation, and main upload action stay below the scrolling list. They no longer move out of reach below the defaults page.
 
+*Unreleased:* with **Go on after errors** next to the sound option, a batch does not stop to ask you. See [What changes after v3.3.0](Uploading.md#what-changes-after-v330).
+
 ## New view (preview)
 
-> Unreleased — not part of v3.3.0 and not yet tested inside Unity. See the *Unreleased* section of the changelog.
+> Unreleased — not part of v3.3.0. Tried in Unity so far with the dark skin, in English and in a wide window. See the *Unreleased* section of the changelog.
 
 **New view** at the top right opens a first version of the next interface, in English or German. It works on the same outfits, settings and queue. **⋯ → Classic view** leads back.
 
-- **Check before you upload.** The SDK's own checks run for one outfit or for all queued ones. A problem names its object and offers **Select object**, and **Fix…** where the SDK has a correction. You see what the correction changes and whether Undo can take it back before it runs. The outfit is checked again afterwards.
+- **Check before you upload.** The SDK's own checks run for one outfit or for all queued ones. A problem names its object and offers **Select object**, and **Fix…** where the SDK has a correction. You see what the correction changes and whether Undo can take it back before it runs. The outfit is checked again afterwards. Some of the checks look at the whole avatar, including outfits that are switched off. The view says so, because one correction then clears them all.
 - **Performance.** The SDK's figures, what holds the rank back, and the limit for the next better one.
 - **Batch review.** What would fail, what deserves a look, and which uploads are new avatars or updates.
 - **Sharky.** The shark in the header shows how the selected outfit or the batch is doing. The line beside it says the same in words, and a click leads to the place in question.

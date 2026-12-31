@@ -42,11 +42,20 @@ Validation errors (rig/humanoid/bones, etc.) on a single outfit are logged and s
 
 *Unreleased:* the summary and the log name the SDK's reasons.
 
+### Every outfit is blocked by too many "global PhysBone colliders"
+Since version 3.10.4, the SDK allows four global colliders per avatar. It counts the whole avatar, including outfits and items that are switched off, so one correction is enough for all of them. Turn off **Global Collision** on the PhysBone colliders that do not need it.
+
+### "VRChat does not answer"
+*Unreleased.* There is no connection, or VRChat has a problem of its own. With **Go on after errors** ticked, the upload waits and goes on by itself. See [What changes after v3.3.0](Uploading.md#what-changes-after-v330).
+
 ### An upload is "Not confirmed"
 *Unreleased.* The tool could not find out whether the new version arrived on VRChat. Look at the avatar on VRChat or in the SDK's Content Manager. If it is still the old version, use **Not confirmed…** below the batch button to upload it again.
 
 ### Check results stay "up to date" although something changed
 *Unreleased.* The new view notices changes through Unity's Undo system, imported assets and the number of parts. A tool that changes the avatar without telling Unity can slip through. Press **Recheck**. The SDK checks again during every build anyway.
+
+### An outfit has no picture, or a magenta one
+*Unreleased.* The new view shows the pictures Unity makes of prefabs. An outfit without a prefab of its own gets a hanger instead. Magenta means that the prefab's shader or material is missing. What counts for the upload is how the outfit looks in the scene.
 
 ### Settings disappeared
 Outfit configuration is stored in `ProjectSettings/ShiroOutfit_data.json`, versions in `ProjectSettings/ShiroOutfit_versions.json`; both retain `.bak` copies. Global defaults are stored in EditorPrefs. Back up these files before recovery; do not overwrite a working backup. If an ID is wrong, stop uploading and verify the intended avatar in the SDK. For bug reports include the tool, Unity and SDK versions, reproduction steps and sanitized Console output or `ProjectSettings/ShiroOutfit_upload.log`. Never publish credentials, private assets or personal avatar IDs.

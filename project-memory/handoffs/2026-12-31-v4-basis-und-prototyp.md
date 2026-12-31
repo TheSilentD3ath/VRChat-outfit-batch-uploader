@@ -161,8 +161,9 @@ nicht (nachgeprüft: 8 Fehler, ohne sie keiner). Die Einstellungen liegen in
 ## Offen
 
 - Bei einem Fehler des SDK oder des Netzes fragt der Batch, ob er weitermachen
-  soll, und wartet. Über Nacht bliebe er dort stehen. Eine Einstellung „ohne
-  Rückfrage weitermachen" wäre möglich, das ist eine Entscheidung des Nutzers.
+  soll, und wartet. Über Nacht bliebe er dort stehen. *Nachtrag: Dafür gibt es
+  jetzt die Einstellung „Go on after errors", siehe
+  `2026-12-31-erster-unity-test-v4.md`.*
 - Echte Uploads aus der neuen Ansicht. Erst wenn Punkt 2 und 3 des Testplans in
   Ordnung sind.
 - Upload-Zeit: wartet auf die ersten `TIME`-Zeilen.

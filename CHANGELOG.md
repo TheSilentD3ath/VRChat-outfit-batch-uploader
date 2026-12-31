@@ -5,7 +5,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Detailed release
 
 ## [Unreleased]
 
-Not released. Parts marked with ° were tried in Unity in November, before the changes to the upload. Everything else has only been compiled and tested outside of Unity.
+Not released. Parts marked with ° were tried in Unity in November, before the changes to the upload. The new view was tried in Unity on 31 December, with simulated uploads. Everything else has only been compiled and tested outside of Unity.
 
 ### Added
 - ° First-run guide for new users: a card in the window walks through choosing the avatar, creating the Outfits and Items objects (one click, undoable), adding the first outfit and connecting it to VRChat. Steps tick themselves off as you work; skippable, and the **?** in the header brings it back. People who have used the tool before never see it.
@@ -14,7 +14,8 @@ Not released. Parts marked with ° were tried in Unity in November, before the c
 - VRAM counter splits body, outfit and items; texture optimization can optionally include the shared body textures (off by default, always confirmed).
 - Dry run warns when two avatars in the scene share a name (their settings would overwrite each other).
 - Upload timing: every confirmed batch upload writes a `TIME` line to the upload log showing how long activating, saving, building, uploading and confirming took and how large the file was; a batch ends with a summary of where the time went. A **Log** button next to Dry run opens the upload log.
-- **New view (preview):** a first version of the next interface, in English and German, with Sharky as its status indicator. It runs the SDK's own checks before an upload, names the affected object, offers the SDK's corrections with their scope, shows what holds the performance rank back, and reviews a batch before it starts. Uploads in it are only simulated. The classic view stays the default and does the real ones.
+- **Go on after errors:** a setting below Batch Upload for batches nobody watches, off by default. After an error from the SDK or the network, the next outfit gets its turn without a question. If VRChat does not answer, the upload waits and asks again every minute, up to 60 times. An upload that was already being sent is never repeated, and the question about upload rights still needs you.
+- **New view (preview):** a first version of the next interface, in English and German, with Sharky as its status indicator. It runs the SDK's own checks before an upload, names the affected object, says when a problem concerns every outfit, offers the SDK's corrections with their scope, shows what holds the performance rank back, and reviews a batch before it starts. Uploads in it are only simulated. The classic view stays the default and does the real ones.
 - Tests for the upload rules and checks for the new view that run without opening Unity (`tools/`, `Tests~/`).
 
 ### Changed
@@ -36,6 +37,7 @@ Not released. Parts marked with ° were tried in Unity in November, before the c
 - Selecting another avatar during a batch made it go on with that avatar's outfits. The avatar is now locked while a batch runs.
 - Cancelling a batch showed "0/0 uploads finished" instead of what had been uploaded.
 - While waiting for the SDK after a script reload, the Console filled with errors.
+- A batch that came back from a platform switch while VRChat was not reachable said that nobody was signed in. It now asks again every minute.
 - Express reported success when no new avatar had been created.
 - Closing the VRChat SDK panel during an Express upload cancelled the upload.
 - **☁ IDs** and the **▾** avatar picker never returned any avatars: they relied on an SDK function that does not exist in any SDK version. They now load the account's avatars through the SDK's public request API, and only ever offer avatars the logged-in account owns.
